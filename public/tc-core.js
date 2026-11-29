@@ -229,14 +229,14 @@
   /* ---------- PDF (صفحة A4 أفقية لكل صورة JPEG) ---------- */
   /* pages: [{jpeg:Uint8Array, w, h}] → Uint8Array */
   TC.pdf = pages => {
-    const PW = 841.89, PH = 595.28, parts = [], offs = []; let len = 0;
+    const parts = [], offs = []; let len = 0;
     const push = x => { const u = typeof x === 'string' ? enc.encode(x) : x; parts.push(u); len += u.length };
     const obj = (n, body) => { offs[n] = len; push(`${n} 0 obj\n`); push(body); push('\nendobj\n') };
     push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
     const N = pages.length; obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
     obj(2, `<< /Type /Pages /Count ${N} /Kids [${pages.map((p, i) => `${3 + i * 3} 0 R`).join(' ')}] >>`);
     pages.forEach((p, i) => {
-      const pg = 3 + i * 3, im = pg + 1, ct = pg + 2, content = `q ${PW} 0 0 ${PH} 0 0 cm /Im0 Do Q`;
+      const PW = p.pw || 841.89, PH = p.ph || 595.28, pg = 3 + i * 3, im = pg + 1, ct = pg + 2, content = `q ${PW} 0 0 ${PH} 0 0 cm /Im0 Do Q`;
       obj(pg, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 ${im} 0 R >> >> /Contents ${ct} 0 R >>`);
       offs[im] = len; push(`${im} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpeg.length} >>\nstream\n`); push(p.jpeg); push('\nendstream\nendobj\n');
       obj(ct, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);

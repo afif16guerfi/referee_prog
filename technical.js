@@ -100,6 +100,11 @@ module.exports = function mountTechnical(app, { auth, W }) {
     const p = { ar: S(b.ar, 120), en: S(b.en, 120), dob: normDate(b.dob), pob: S(b.pob, 100), dobEn: S(b.dobEn, 40), pobEn: S(b.pobEn, 100), notes: S(b.notes, 400) };
     const fmt = n => isIso(n) ? n.slice(8) + '/' + n.slice(5, 7) + '/' + n.slice(0, 4) : n;
     p.dobEn = p.dobEn ? fmt(normDate(p.dobEn)) : fmt(p.dob);
+    /* حقول إضافية معرَّفة من «إدارة المتغيرات» (رقم التسجيل، رقم البطاقة …). تُحفظ فقط عند إرسالها حتى لا تُمحى عند الاستيراد */
+    if (b.extra && typeof b.extra === 'object' && !Array.isArray(b.extra)) {
+      p.extra = {};
+      for (const k of Object.keys(b.extra).slice(0, 40)) if (/^[\p{L}\p{N}_]{1,40}$/u.test(k)) { const v = S(b.extra[k], 200); if (v) p.extra[k] = v }
+    }
     return p;
   }
   const dupOf = async (p, exceptId) => {
@@ -107,7 +112,7 @@ module.exports = function mountTechnical(app, { auth, W }) {
     const list = await C('persons').find({ key: k }).toArray();
     return list.filter(x => x._id !== exceptId && (!x.dob || !p.dob || x.dob === p.dob));
   };
-  const pubPerson = p => ({ id: p._id, ar: p.ar, en: p.en, dob: p.dob, pob: p.pob, dobEn: p.dobEn, pobEn: p.pobEn, notes: p.notes, createdAt: p.createdAt });
+  const pubPerson = p => ({ id: p._id, ar: p.ar, en: p.en, dob: p.dob, pob: p.pob, dobEn: p.dobEn, pobEn: p.pobEn, notes: p.notes, extra: p.extra || {}, createdAt: p.createdAt });
 
   R('get', '/persons', 'view', async (q, r) => {
     const f = {}, qs = S(q.query.q, 80), lim = Math.min(parseInt(q.query.limit, 10) || 3000, 5000);
@@ -477,12 +482,14 @@ module.exports = function mountTechnical(app, { auth, W }) {
   });
 
   /* ================= التهيئة بعد الاتصال بقاعدة البيانات ================= */
+  const D = require('./designer')({ R, C, bad, audit, rid, S, SL });
   async function init(database) {
     db = database;
     const ix = async (n, k, o) => { try { await C(n).createIndex(k, o) } catch (e) { console.error('tc index', n, e.message) } };
     await ix('persons', { key: 1 }); await ix('promotions', { personIds: 1 }); await ix('promotions', { nk: 1 });
     await ix('certs', { kind: 1, personId: 1 }); await ix('certs', { promotionId: 1 }); await ix('certs', { number: 1 }); await ix('certs', { issuedAt: -1 });
     await ix('officials', { position: 1 });
+    await D.init();
   }
   return { init };
 };

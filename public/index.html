@@ -235,6 +235,7 @@ input,select,textarea{font-size:16px;padding:9px 11px;min-height:44px}
 <link rel="stylesheet" href="reports-order.css">
 <link rel="stylesheet" href="roster.css">
 <link rel="stylesheet" href="technical.css">
+<link rel="stylesheet" href="td.css">
 </head>
 <body class="lk">
 <div class="side" id="sd"></div><div class="sbk" id="sbk" onclick="toggleSide(false)"></div>
@@ -251,6 +252,10 @@ input,select,textarea{font-size:16px;padding:9px 11px;min-height:44px}
 <script src="tc-render.js"></script>
 <script src="tc-views.js"></script>
 <script src="tc-views2.js"></script>
+<script src="td-engine.js"></script>
+<script src="td-views.js"></script>
+<script src="td-editor.js"></script>
+<script src="td-prod.js"></script>
 <script>
 const K='refassign1',$=s=>document.querySelector(s),uid=()=>Math.random().toString(36).slice(2,9),
 esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),fd=d=>d?d.replaceAll('-','/'):'';

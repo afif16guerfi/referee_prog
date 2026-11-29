@@ -8,7 +8,7 @@
   const V = TC.V = {};
   const S = TC.S = { view: 'home', cache: {}, sel: new Set(), promoId: '', ov: {}, q: '' };   // الحالة المشتركة بين الشاشات
 
-  const TABS = [['home', 'الرئيسية'], ['promos', 'الدفعات'], ['persons', 'الأشخاص'], ['part', 'شهادات المشاركة'], ['fed', 'شهادات الاتحادية'], ['tpl', 'قوالب الشهادات'], ['imp', 'استيراد Excel'], ['exp', 'تصدير'], ['off', 'المسؤولون والأختام'], ['arc', 'الأرشيف'], ['set', 'الإعدادات']];
+  const TABS = [['home', 'الرئيسية'], ['promos', 'الدفعات'], ['persons', 'الأشخاص'], ['part', 'شهادات المشاركة'], ['fed', 'شهادات الاتحادية'], ['tpl', 'قوالب الشهادات'], ['imp', 'استيراد Excel'], ['exp', 'تصدير'], ['off', 'المسؤولون والأختام'], ['arc', 'الأرشيف'], ['dz', 'مصمم الشهادات'], ['set', 'الإعدادات']];
   const LEVELS = ['FAF 1', 'FAF 2', 'FAF 3'];
   const btn = (t, a, c = '', x = '') => `<button type="button" class="btn ${c}" onclick="${a}" ${x}>${t}</button>`;
   TC.btn = btn;
@@ -109,12 +109,13 @@
   TCX.personForm = async (id, promotionId, after) => {
     let old = null; if (id) { const all = await needPersons(); old = all.find(x => x.id === id) || (S.pd && S.pd.persons.find(x => x.id === id)) }
     const p = old || { ar: '', en: '', dob: '', pob: '', dobEn: '', pobEn: '', notes: '' };
+    const xs = await (TC.extraFields ? TC.extraFields() : []);   // حقول إضافية معرَّفة من «مصمم الشهادات ← إدارة المتغيرات»
     const m = TC.modal({
-      title: old ? 'تعديل بيانات متكون' : 'إضافة متكون', wide: true, html: `<div class="g2">${fld('الاسم واللقب بالعربية *', `<input id="pe_ar" value="${h(p.ar)}">`)}${fld('Nom et prénom / Full name (EN)', `<input id="pe_en" dir="ltr" value="${h(p.en)}">`)}${fld('تاريخ الميلاد (JJ/MM/AAAA) — Date de naissance', `<input id="pe_dob" dir="ltr" value="${h(TC.fmtDate(p.dob))}" placeholder="10/01/1983">`)}${fld('مكان الميلاد — Lieu de naissance', `<input id="pe_pob" value="${h(p.pob)}">`)}${fld('Date of birth', `<input id="pe_dobEn" dir="ltr" value="${h(p.dobEn)}" placeholder="يُملأ تلقائيًا من تاريخ الميلاد">`)}${fld('Place of birth', `<input id="pe_pobEn" dir="ltr" value="${h(p.pobEn)}">`)}</div>${fld('ملاحظات (اختياري)', `<input id="pe_notes" value="${h(p.notes)}">`)}<p class="tcnote">لا يُترجم الاسم آليًا: اكتب الاسم الإنجليزي كما يجب أن يظهر في الشهادة.</p><div id="pe_dup"></div>`,
+      title: old ? 'تعديل بيانات متكون' : 'إضافة متكون', wide: true, html: `<div class="g2">${fld('الاسم واللقب بالعربية *', `<input id="pe_ar" value="${h(p.ar)}">`)}${fld('Nom et prénom / Full name (EN)', `<input id="pe_en" dir="ltr" value="${h(p.en)}">`)}${fld('تاريخ الميلاد (JJ/MM/AAAA) — Date de naissance', `<input id="pe_dob" dir="ltr" value="${h(TC.fmtDate(p.dob))}" placeholder="10/01/1983">`)}${fld('مكان الميلاد — Lieu de naissance', `<input id="pe_pob" value="${h(p.pob)}">`)}${fld('Date of birth', `<input id="pe_dobEn" dir="ltr" value="${h(p.dobEn)}" placeholder="يُملأ تلقائيًا من تاريخ الميلاد">`)}${fld('Place of birth', `<input id="pe_pobEn" dir="ltr" value="${h(p.pobEn)}">`)}</div>${fld('ملاحظات (اختياري)', `<input id="pe_notes" value="${h(p.notes)}">`)}${xs.length ? `<div class="g2">${xs.map(x => fld(h(x.label), `<input class="pe_x" data-k="${h(x.key)}" value="${h((p.extra || {})[x.key] || '')}">`)).join('')}</div>` : ''}<p class="tcnote">لا يُترجم الاسم آليًا: اكتب الاسم الإنجليزي كما يجب أن يظهر في الشهادة.</p><div id="pe_dup"></div>`,
       buttons: [{ t: 'حفظ', cls: 'pr', fn: async () => save(false) }, { t: 'إلغاء' }]
     });
     async function save(force) {
-      const b = { ar: $('#pe_ar').value, en: $('#pe_en').value, dob: $('#pe_dob').value, pob: $('#pe_pob').value, dobEn: $('#pe_dobEn').value, pobEn: $('#pe_pobEn').value, notes: $('#pe_notes').value, force, promotionId: id ? undefined : promotionId };
+      const b = { ar: $('#pe_ar').value, en: $('#pe_en').value, dob: $('#pe_dob').value, pob: $('#pe_pob').value, dobEn: $('#pe_dobEn').value, pobEn: $('#pe_pobEn').value, notes: $('#pe_notes').value, extra: xs.length ? Object.fromEntries($$('.pe_x').map(i => [i.dataset.k, i.value])) : undefined, force, promotionId: id ? undefined : promotionId };
       try { await (old ? TC.api('PUT', '/persons/' + id, b) : TC.api('POST', '/persons', b)); TC.refreshAll(); TC.toast('تم الحفظ'); m.close(); if (after) after(); else TCX.render(); return false }
       catch (e) {
         if (e.status === 409 && e.data && e.data.code === 'DUP') {

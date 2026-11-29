@@ -1,0 +1,287 @@
+/* ============================================================================
+ مصمم الشهادات — الواجهة (1): الهيكل، نماذج الشهادات، مكتبة الموارد والخطوط، إدارة المتغيرات
+ كل الأزرار تعمل عبر تفويض الأحداث: data-td="اسم" ← TD.act[اسم](العنصر، الحدث)  (دون سلاسل JS داخل HTML)
+============================================================================ */
+(function () {
+  'use strict';
+  const TD = window.TD, TC = window.TC, h = TC.esc, $ = TC.$, $$ = TC.$$, err = TC.err;
+  const S = TD.S = { sub: 'models', cats: { model: [], lib: [] }, bgs: null, lib: null, vars: null, designs: null, fonts: null, q: '', cat: '', libTab: 'img', pr: { designId: '', promoId: '', refPromo: '', ids: new Set(), date: '', q: '', fmt: 'pdf', mode: 'zip', quality: 'high', start: 1, pad: 3, prefix: '', datePrefix: true } };
+  const act = TD.act = {}, chg = TD.chg = {};
+  document.addEventListener('click', e => { const b = e.target.closest('[data-td]'); if (b && act[b.dataset.td]) { if (b.tagName === 'A') e.preventDefault(); act[b.dataset.td](b, e) } });
+  document.addEventListener('change', e => { const b = e.target.closest('[data-tdc]'); if (b && chg[b.dataset.tdc]) chg[b.dataset.tdc](b, e) });
+  document.addEventListener('input', e => { const b = e.target.closest('[data-tdi]'); if (b && chg[b.dataset.tdi]) chg[b.dataset.tdi](b, e) });
+  const B = (t, a, c = '', d = '') => `<button type="button" class="btn ${c}" data-td="${a}" ${d}>${t}</button>`;
+  TD.B = B;
+  const fld = TC.fld;
+  const sel = (id, opts, v, x = '') => `<select id="${id}" ${x}>${opts.map(o => `<option value="${h(o[0])}" ${String(o[0]) === String(v) ? 'selected' : ''}>${h(o[1])}</option>`).join('')}</select>`;
+  const fileB64 = async f => TC.b64(new Uint8Array(await f.arrayBuffer()));
+  const baseName = n => n.replace(/\.[^.]+$/, '');
+  const MAXF = 10 * 1024 * 1024;
+
+  /* ---------- التحميل ---------- */
+  const need = {
+    cats: async f => { if (f || !S.catsLoaded) { const r = (await TC.api('GET', '/d/categories')).items; S.cats = { model: r.filter(c => c.scope === 'model'), lib: r.filter(c => c.scope === 'lib') }; S.catsLoaded = true } return S.cats },
+    bgs: async f => { if (f || !S.bgs) S.bgs = (await TC.api('GET', '/d/backgrounds')).items; return S.bgs },
+    lib: async f => { if (f || !S.lib) S.lib = (await TC.api('GET', '/d/library')).items; return S.lib },
+    vars: async f => { if (f || !S.vars) S.vars = (await TC.api('GET', '/d/variables')).items; return S.vars },
+    designs: async f => { if (f || !S.designs) S.designs = (await TC.api('GET', '/d/designs')).items; return S.designs },
+    fonts: async f => { if (f || !S.fonts) { S.fonts = (await TC.api('GET', '/d/fonts')).items; await TD.fonts.loadUploaded(S.fonts) } return S.fonts }
+  };
+  TD.need = need;
+  TC.extraFields = async () => (await need.vars()).filter(v => v.src.type === 'person' && v.src.field.startsWith('extra.')).map(v => ({ key: v.src.field.slice(6), label: v.label }));
+  TD.libMap = () => new Map((S.lib || []).map(x => [x.id, x]));
+  const catName = (scope, id) => (S.cats[scope].find(c => c.id === id) || {}).name || '—';
+
+  /* ---------- الهيكل ---------- */
+  const SUBS = [['models', 'نماذج الشهادات'], ['lib', 'مكتبة الموارد'], ['vars', 'إدارة المتغيرات'], ['dsn', 'تصميم الشهادات'], ['tpls', 'قوالب الشهادات'], ['prod', 'إنتاج الشهادات'], ['exp', 'سجل التصدير']];
+  const SV = TD.SV = {};
+  TC.V.dz = async () => {
+    TD.fonts.init(); await need.cats(); need.fonts().catch(() => {});
+    TC.setV(`<div class="tdsub noprint" role="tablist">${SUBS.map(([k, t]) => `<button type="button" role="tab" class="${S.sub === k ? 'on' : ''}" data-td="sub" data-k="${k}">${t}</button>`).join('')}</div><div id="tdv"><div class="em tcload">جارٍ التحميل…</div></div>`);
+    try { await SV[S.sub]() } catch (e) { $('#tdv').innerHTML = `<div class="em bad">⛔ ${h(e.message)}</div>`; if (e.status !== 401) console.error(e) }
+  };
+  act.sub = b => { S.sub = b.dataset.k; S.q = ''; S.cat = ''; TC.V.dz() };
+  TD.rerender = () => TC.V.dz();
+  TD.setSub = k => { S.sub = k; TC.S.view = 'dz'; if (document.getElementById('tcx')) TCX.render() };
+  const put = html => { const v = $('#tdv'); if (v) v.innerHTML = html };
+
+  /* ---------- أدوات صور ---------- */
+  async function thumbOf(src, maxW, type = 'image/jpeg') {
+    const w0 = src.width, h0 = src.height, k = Math.min(1, maxW / w0), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w0 * k)); c.height = Math.max(1, Math.round(h0 * k));
+    const x = c.getContext('2d'); if (type === 'image/jpeg') { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height) } x.drawImage(src, 0, 0, c.width, c.height); return c.toDataURL(type, 0.8);
+  }
+  TD.thumbOf = thumbOf;
+  async function readImage(file) {
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error(`«${file.name}»: الصيغة غير مدعومة (المسموح PNG وJPG وWEBP وPDF)`);
+    if (file.size > MAXF) throw new Error(`«${file.name}»: الحجم ${TC.fmtBytes(file.size)} يتجاوز 10MB`);
+    let bm; try { bm = await createImageBitmap(file) } catch (e) { throw new Error(`«${file.name}»: الصورة تالفة أو غير قابلة للقراءة`) }
+    return bm;
+  }
+  let pdfLib = null;
+  TD.pdfjs = async () => { if (!pdfLib) { pdfLib = await import('/vendor/pdfjs/pdf.min.mjs'); pdfLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs' } return pdfLib };
+  async function openPdf(file) {
+    if (file.size > 40 * 1024 * 1024) throw new Error('ملف PDF كبير جدًا (الحد 40MB)');
+    const lib = await TD.pdfjs(); try { return await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise } catch (e) { throw new Error('تعذر فتح ملف PDF (قد يكون تالفًا أو محميًا بكلمة مرور)') }
+  }
+  async function renderPage(pdf, n, longSide) {
+    const pg = await pdf.getPage(n), v1 = pg.getViewport({ scale: 1 }), k = longSide / Math.max(v1.width, v1.height), vp = pg.getViewport({ scale: k });
+    const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    await pg.render({ canvasContext: x, viewport: vp, canvas: c, background: 'rgb(255,255,255)' }).promise; return c;
+  }
+  /* صفحة PDF → ملف صورة جاهز للرفع (PNG أو JPEG عالي الجودة إن كبر الحجم) مع إبقاء أقصى جودة ضمن حد الرفع */
+  async function pageToFile(pdf, n) {
+    let side = 3508;
+    for (let i = 0; i < 4; i++) {
+      const c = await renderPage(pdf, n, side); let b = await TD.blob(c, 'png');
+      if (b.size > 9.2 * 1024 * 1024) b = await TD.blob(c, 'jpg', 0.95);
+      if (b.size <= 9.2 * 1024 * 1024) return { blob: b, canvas: c, mime: b.type };
+      side = Math.round(side * 0.8);
+    }
+    throw new Error('تعذر ضغط الصفحة تحت حد 10MB');
+  }
+
+  /* ---------- مدير التصنيفات ---------- */
+  function catManager(scope) {
+    const draw = () => `<div id="cm_list">${S.cats[scope].map(c => `<div class="tcoff"><input value="${h(c.name)}" data-id="${c.id}" class="cm_n" style="flex:1"><button class="btn" type="button" data-td="cat-save" data-id="${c.id}">حفظ الاسم</button><button class="btn dg" type="button" data-td="cat-del" data-id="${c.id}">حذف</button></div>`).join('') || '<div class="em">لا توجد تصنيفات</div>'}</div><div class="bar"><input id="cm_new" placeholder="اسم تصنيف جديد" style="flex:1"><button class="btn pr" type="button" data-td="cat-add">+ إضافة</button></div>`;
+    const m = TC.modal({ title: scope === 'model' ? 'تصنيفات نماذج الشهادات' : 'تصنيفات الموارد', html: draw(), onClose: () => TD.rerender() });
+    const redraw = async () => { await need.cats(true); m.body.innerHTML = draw() };
+    TD._cm = { scope, redraw, m };
+  }
+  act['cat-add'] = async () => { const n = $('#cm_new').value; try { await TC.api('POST', '/d/categories', { scope: TD._cm.scope, name: n }); await TD._cm.redraw() } catch (e) { err(e) } };
+  act['cat-save'] = async b => { const i = b.parentNode.querySelector('.cm_n'); try { await TC.api('PUT', '/d/categories/' + b.dataset.id, { name: i.value }); TC.toast('تم حفظ الاسم'); await TD._cm.redraw() } catch (e) { err(e) } };
+  act['cat-del'] = async b => { if (!await TC.confirm('حذف هذا التصنيف؟ (لا يُحذف إن كانت فيه عناصر)', { danger: true, ok: 'حذف' })) return; try { await TC.api('DELETE', '/d/categories/' + b.dataset.id); await TD._cm.redraw() } catch (e) { err(e) } };
+  act['cats-model'] = () => catManager('model'); act['cats-lib'] = () => catManager('lib');
+
+  /* ---------- بطاقات الأصول (نماذج/موارد) ---------- */
+  const catSelect = (scope, v, id = 'cat', all = false, x = '') => sel(id, [...(all ? [['', 'كل التصنيفات']] : (scope === 'model' ? [['', '— اختر —']] : [['', 'بدون تصنيف']])), ...S.cats[scope].map(c => [c.id, c.name])], v, x);
+  function blobUrl(id) { return TC.fetchBlob('/d/blob/' + id).then(b => URL.createObjectURL(b)) }
+  TD.blobUrl = blobUrl;
+  function assetCard(a, scope, used) {
+    const lib = scope === 'lib';
+    return `<div class="tcgi tdcard" data-id="${a.id}"><div class="tdth ${lib ? 'chk' : ''}">${a.thumb ? `<img src="${a.thumb}" alt="${h(a.name)}" loading="lazy">` : '<i>لا معاينة</i>'}</div>
+      <b>${h(a.name)}</b><small>${h(catName(lib ? 'lib' : 'model', a.cat))} · ${a.w}×${a.h} · ${TC.fmtBytes(a.size)}${a.source && a.source.type === 'pdf' ? ` · PDF ص${a.source.page}` : ''}</small><small>${used ? `مرتبط بـ ${used} قالب` : 'غير مستعمل'}</small>
+      <div class="ac">${B('معاينة', 'a-view', '', `data-id="${a.id}" data-s="${scope}"`)}${B('تعديل', 'a-edit', '', `data-id="${a.id}" data-s="${scope}"`)}${B('استبدال', 'a-repl', '', `data-id="${a.id}" data-s="${scope}"`)}${scope === 'model' ? B('تصميم جديد', 'a-new', 'pr', `data-id="${a.id}"`) : ''}${B('حذف', 'a-del', 'dg', `data-id="${a.id}" data-s="${scope}"`)}</div></div>`;
+  }
+  const useCount = async (field) => { const d = await need.designs(); const m = {}; for (const x of d) { /* العدّ من القائمة المختصرة غير ممكن للمكتبة: نقرأ الخرائط عند الطلب */ } return m };
+  void useCount;
+  async function usage() {
+    const ds = await need.designs(true), bg = {}, lib = {};
+    for (const d of ds) bg[d.bg] = (bg[d.bg] || 0) + 1;
+    // استعمال الموارد: يحتاج وثائق القوالب (تُجلب عند الحاجة فقط للمكتبة)
+    return { bg, lib };
+  }
+  async function libUsage() {
+    const ds = await need.designs(); const out = {};
+    await Promise.all(ds.map(async d => { try { const f = (await TC.api('GET', '/d/designs/' + d.id)).item; for (const it of f.doc.items) if (it.type === 'image') (out[it.lib] = out[it.lib] || new Set()).add(d.id) } catch (e) { } }));
+    return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.size]));
+  }
+
+  /* ---------- نماذج الشهادات ---------- */
+  SV.models = async () => {
+    const [bgs, , u] = await Promise.all([need.bgs(true), need.cats(), usage()]);
+    const q = S.q.toLowerCase(), list = bgs.filter(b => (!S.cat || b.cat === S.cat) && (!q || b.name.toLowerCase().includes(q)));
+    put(`<div class="bar noprint">${B('+ رفع نموذج جديد (PDF / صورة)', 'm-up', 'pr')}${B('إدارة التصنيفات', 'cats-model')}<label>التصنيف${catSelect('model', S.cat, 'f_cat', true, 'data-tdc="f-cat"')}</label><label style="flex:1">بحث<input id="f_q" value="${h(S.q)}" data-tdi="f-q" placeholder="اسم النموذج…"></label></div>
+      <p class="tcnote">النماذج تُحفظ <b>كما هي دون أي تعديل</b> وتُستعمل خلفية ثابتة؛ كل النصوص والشعارات تُضاف فوقها من المحرر. ارفع PDF أو PNG أو JPG أو WEBP (حتى 10MB للصورة).</p>
+      <div class="tcgal tdgal">${list.map(b => assetCard(b, 'model', u.bg[b.id])).join('') || `<div class="em" style="grid-column:1/-1">${bgs.length ? 'لا نتائج مطابقة' : 'لم تُرفع نماذج بعد. اضغط «رفع نموذج جديد» وابدأ بنموذجك الأول.'}</div>`}</div>`);
+    hydrate();
+  };
+  chg['f-cat'] = b => { S.cat = b.value; TC.V.dz() };
+  chg['f-q'] = TC.debounce ? TC.debounce(b => { S.q = b.value; const p = b.selectionStart; TC.V.dz().then(() => { const i = $('#f_q'); if (i) { i.focus(); i.setSelectionRange(p, p) } }) }, 350) : (b => { S.q = b.value });
+  function hydrate() { /* مكان لتحسينات لاحقة */ }
+
+  /* نافذة رفع نموذج (PDF متعدد الصفحات أو صورة) */
+  async function uploadModal(replaceId, scope = 'model') {
+    await need.cats(); const cur = replaceId ? (S[scope === 'model' ? 'bgs' : 'lib'].find(x => x.id === replaceId)) : null;
+    const st = { pdf: null, file: null, pages: new Set([1]) };
+    const m = TC.modal({
+      title: replaceId ? `استبدال: ${cur.name}` : (scope === 'model' ? 'رفع نموذج شهادة' : 'رفع موارد'), wide: true, xl: scope === 'model',
+      html: `<div class="g2">${fld(replaceId ? 'الملف الجديد' : (scope === 'model' ? 'الملف (PDF / PNG / JPG / WEBP)' : 'الملفات (يمكن اختيار عدة صور)'), `<input type="file" id="up_f" accept="${scope === 'model' ? '.pdf,application/pdf,' : ''}.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" ${scope === 'lib' && !replaceId ? 'multiple' : ''}>`)}
+      ${replaceId ? '' : fld('الاسم', '<input id="up_n" placeholder="يُملأ من اسم الملف">')}${replaceId ? '' : fld('التصنيف' + (scope === 'model' ? ' *' : ''), catSelect(scope, S.cat, 'up_c'))}</div>
+      <div id="up_info" class="tcnote"></div><div id="up_pages" class="tcgal tcgal2 tdpages"></div>`,
+      buttons: [{ t: replaceId ? 'استبدال' : 'رفع وحفظ', cls: 'pr', fn: go }, { t: 'إلغاء' }]
+    });
+    const info = $('#up_info', m.el), pagesEl = $('#up_pages', m.el);
+    $('#up_f', m.el).onchange = async e => {
+      const files = [...e.target.files]; st.files = files; st.pdf = null; pagesEl.innerHTML = ''; info.textContent = '';
+      if (!files.length) return; const f = files[0]; if (!$('#up_n', m.el).value && files.length === 1) $('#up_n', m.el).value = baseName(f.name);
+      if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
+        if (scope !== 'model') { info.textContent = 'ملفات PDF تُرفع من «نماذج الشهادات» فقط'; st.files = []; return }
+        info.textContent = 'جارٍ قراءة ملف PDF…'; try {
+          st.pdf = await openPdf(f); const n = st.pdf.numPages; st.pages = new Set([1]); info.textContent = `عدد الصفحات: ${n}. اختر الصفحة (أو الصفحات) المطلوبة — كل صفحة تصبح نموذجًا مستقلًا.`;
+          const show = Math.min(n, 40); for (let i = 1; i <= show; i++) { const d = document.createElement('label'); d.className = 'tcgi tdpg'; d.innerHTML = `<canvas></canvas><span><input type="checkbox" data-p="${i}" ${i === 1 ? 'checked' : ''}> الصفحة ${i}</span>`; pagesEl.appendChild(d); d.querySelector('input').onchange = ev => { ev.target.checked ? st.pages.add(i) : st.pages.delete(i) }; renderPage(st.pdf, i, 420).then(c => { const t = d.querySelector('canvas'); t.width = c.width; t.height = c.height; t.getContext('2d').drawImage(c, 0, 0) }) }
+          if (n > show) info.textContent += ` (تُعرض أول ${show} صفحة فقط)`;
+          if (replaceId) pagesEl.querySelectorAll('input').forEach(i => i.onchange = ev => { st.pages = new Set(ev.target.checked ? [+ev.target.dataset.p] : []); pagesEl.querySelectorAll('input').forEach(x => { if (x !== ev.target) x.checked = false }) });
+        } catch (x) { info.innerHTML = `<span class="bad">⛔ ${h(x.message)}</span>` }
+      } else if (files.length === 1) { try { const bm = await readImage(f); info.textContent = `${bm.width}×${bm.height} بكسل — ${TC.fmtBytes(f.size)}`; const c = document.createElement('div'); c.className = 'tcimg'; const u = URL.createObjectURL(f); c.innerHTML = `<img src="${u}" style="max-height:240px">`; pagesEl.innerHTML = ''; pagesEl.appendChild(c); bm.close() } catch (x) { info.innerHTML = `<span class="bad">⛔ ${h(x.message)}</span>` } }
+      else info.textContent = `${files.length} ملفات جاهزة للرفع`;
+    };
+    async function go() {
+      const files = st.files || []; if (!files.length) { TC.toast('اختر ملفًا أولًا'); return false }
+      const cat = replaceId ? undefined : $('#up_c', m.el).value, nm = replaceId ? '' : $('#up_n', m.el).value.trim();
+      if (!replaceId && scope === 'model' && !cat) { TC.toast('اختر تصنيف النموذج'); return false }
+      const pr = TC.progress('جارٍ الرفع…'); let done = 0, fail = [];
+      try {
+        const jobs = [];
+        if (st.pdf) { const pages = [...st.pages].sort((a, b) => a - b); if (!pages.length) { pr.close(); TC.toast('اختر صفحة واحدة على الأقل'); return false } for (const p of pages) jobs.push({ pdf: true, p }) }
+        else for (const f of files) jobs.push({ f });
+        for (const j of jobs) {
+          pr.set(done, jobs.length, `${done + 1} / ${jobs.length}`);
+          try {
+            let blob, bw, bh, thumb, source, mime;
+            if (j.pdf) { const r = await pageToFile(st.pdf, j.p); blob = r.blob; bw = r.canvas.width; bh = r.canvas.height; thumb = await thumbOf(r.canvas, 480); source = { type: 'pdf', file: files[0].name, page: j.p } }
+            else { const bm = await readImage(j.f); blob = j.f; bw = bm.width; bh = bm.height; thumb = await thumbOf(bm, scope === 'lib' ? 240 : 480, scope === 'lib' ? 'image/png' : 'image/jpeg'); bm.close(); source = { type: 'img', file: j.f.name } }
+            const data = await fileB64(blob), body = { data, w: bw, h: bh, thumb };
+            if (replaceId) await TC.api('POST', `/d/${scope === 'model' ? 'backgrounds' : 'library'}/${replaceId}/replace`, body);
+            else { const multi = jobs.length > 1; const name = j.pdf ? (nm || baseName(files[0].name)) + (st.pdf.numPages > 1 ? ` – ص${j.p}` : '') : (multi || !nm ? baseName(j.f.name) : nm); await TC.api('POST', `/d/${scope === 'model' ? 'backgrounds' : 'library'}`, { ...body, name, cat, source }) }
+            done++;
+          } catch (x) { fail.push(x.message) }
+        }
+      } finally { pr.close() }
+      if (fail.length) TC.toast('⛔ ' + fail.join(' | ')); else TC.toast(`تم رفع ${done} ملف`);
+      if (done) { S.bgs = S.lib = null; TD.rerender() } return !!fail.length && !done ? false : undefined;
+    }
+  }
+  act['m-up'] = () => uploadModal(null, 'model');
+  act['l-up'] = () => uploadModal(null, 'lib');
+  act['a-repl'] = b => uploadModal(b.dataset.id, b.dataset.s);
+  act['a-view'] = async b => {
+    const sc = b.dataset.s, a = (sc === 'model' ? S.bgs : S.lib).find(x => x.id === b.dataset.id); let u;
+    const m = TC.modal({ title: h(a.name), wide: true, xl: true, html: `<div class="tcimg tdbig ${sc === 'lib' ? '' : 'plain'}"><span class="em">جارٍ التحميل…</span></div><p class="tcnote">${a.w}×${a.h} بكسل · ${TC.fmtBytes(a.size)} · ${h(a.mime)}</p>`, onClose: () => u && URL.revokeObjectURL(u) });
+    try { u = await blobUrl(a.blob); m.$('.tdbig').innerHTML = `<img src="${u}" alt="">` } catch (e) { m.$('.tdbig').innerHTML = `<span class="bad">⛔ ${h(e.message)}</span>` }
+  };
+  act['a-edit'] = b => {
+    const sc = b.dataset.s, a = (sc === 'model' ? S.bgs : S.lib).find(x => x.id === b.dataset.id);
+    TC.modal({ title: 'تعديل الاسم والتصنيف', html: `<div class="g2">${fld('الاسم', `<input id="ed_n" value="${h(a.name)}">`)}${fld('التصنيف', catSelect(sc, a.cat, 'ed_c'))}</div>`, buttons: [{ t: 'حفظ', cls: 'pr', fn: async () => { try { await TC.api('PUT', `/d/${sc === 'model' ? 'backgrounds' : 'library'}/${a.id}`, { name: $('#ed_n').value, cat: $('#ed_c').value }); S.bgs = S.lib = null; TC.toast('تم الحفظ'); TD.rerender() } catch (e) { err(e); return false } } }, { t: 'إلغاء' }] });
+  };
+  act['a-del'] = async b => {
+    const sc = b.dataset.s, a = (sc === 'model' ? S.bgs : S.lib).find(x => x.id === b.dataset.id);
+    if (!await TC.confirm(`حذف «${h(a.name)}» نهائيًا؟ لا يمكن حذفه إن كانت قوالب مرتبطة به.`, { danger: true, ok: 'حذف' })) return;
+    try { await TC.api('DELETE', `/d/${sc === 'model' ? 'backgrounds' : 'library'}/${a.id}`); S.bgs = S.lib = null; TC.toast('تم الحذف'); TD.rerender() } catch (e) { err(e) }
+  };
+  act['a-new'] = b => newDesign(b.dataset.id);
+  async function newDesign(bgId) {
+    const bg = (await need.bgs()).find(x => x.id === bgId);
+    TC.modal({ title: 'تصميم جديد على «' + h(bg.name) + '»', html: `<div class="g2">${fld('اسم القالب', `<input id="nd_n" value="${h(bg.name)} — تصميم">`)}${fld('التصنيف', catSelect('model', bg.cat, 'nd_c'))}</div><p class="tcnote">يمكنك إنشاء عدة قوالب مختلفة على النموذج نفسه.</p>`, buttons: [{ t: 'فتح المحرر', cls: 'pr', fn: () => { const name = $('#nd_n').value.trim(); if (!name) { TC.toast('اكتب اسم القالب'); return false } TD.openEditor({ bgId, name, cat: $('#nd_c').value }) } }, { t: 'إلغاء' }] });
+  }
+  TD.newDesign = newDesign;
+
+  /* ---------- مكتبة الموارد + الخطوط ---------- */
+  SV.lib = async () => {
+    await need.cats();
+    const tabs = `<div class="tdsub2"><button class="${S.libTab === 'img' ? 'on' : ''}" data-td="libtab" data-k="img">الشعارات والأختام والصور</button><button class="${S.libTab === 'font' ? 'on' : ''}" data-td="libtab" data-k="font">الخطوط</button></div>`;
+    if (S.libTab === 'font') return fontsView(tabs);
+    const [lib, u] = await Promise.all([need.lib(true), libUsage()]);
+    const q = S.q.toLowerCase(), list = lib.filter(b => (!S.cat || b.cat === S.cat) && (!q || b.name.toLowerCase().includes(q)));
+    put(`${tabs}<div class="bar noprint">${B('+ رفع صور (شعار / ختم / توقيع …)', 'l-up', 'pr')}${B('إدارة التصنيفات', 'cats-lib')}<label>التصنيف${catSelect('lib', S.cat, 'f_cat', true, 'data-tdc="f-cat"')}</label><label style="flex:1">بحث بالاسم<input id="f_q" value="${h(S.q)}" data-tdi="f-q"></label></div>
+      <p class="tcnote">ارفع كل شعار أو ختم أو توقيع <b>مرة واحدة</b> (يُفضَّل PNG بخلفية شفافة) ثم أدرجه في أي تصميم من المحرر.</p>
+      <div class="tcgal tdgal tdlib">${list.map(b => assetCard(b, 'lib', u[b.id])).join('') || `<div class="em" style="grid-column:1/-1">${lib.length ? 'لا نتائج مطابقة' : 'المكتبة فارغة. ارفع أول شعار أو ختم.'}</div>`}</div>`);
+  };
+  act.libtab = b => { S.libTab = b.dataset.k; S.q = ''; S.cat = ''; TC.V.dz() };
+  async function fontsView(tabs) {
+    const fonts = await need.fonts(true), smp = 'شهادة مشاركة — أحمد محمد 0123 — Certificat de participation Éèà';
+    const rows = TD.FONTS.map(f => `<tr><td data-l="الخط"><b>${h(f.n)}</b> <span class="tcb">${f.ar ? 'عربي' : 'لاتيني'}</span></td><td data-l="معاينة" style="font-family:${TD.fontCss(f.n).replace(/"/g, "'")};font-size:20px">${smp}</td><td data-l="النوع">${f.g ? 'Google Fonts' : 'خط نظام'}</td></tr>`).join('');
+    const up = fonts.map(f => `<tr><td data-l="الخط"><b>${h(f.family)}</b> <span class="tcb">مرفوع</span></td><td data-l="معاينة" style="font-family:'${h(f.family)}';font-weight:${f.weight};font-style:${f.style};font-size:20px">${smp}</td><td data-l="الوزن">${f.weight} ${f.style === 'italic' ? 'مائل' : ''} (${f.ext.toUpperCase()}, ${TC.fmtBytes(f.size)}) ${B('حذف', 'f-del', 'dg', `data-id="${f.id}"`)}</td></tr>`).join('');
+    put(`${tabs}<div class="bar noprint">${B('+ رفع خط (TTF / OTF)', 'f-up', 'pr')}</div><p class="tcnote">الخطوط المدمجة تُحمَّل من Google Fonts (يلزم اتصال بالإنترنت أثناء التصميم والتصدير). الخطوط التي ترفعها تُحفظ في المشروع وتعمل دون اتصال.</p>
+      <div class="tw rtw"><table class="rt"><tr><th>الخط</th><th>معاينة (عربي / فرنسي / أرقام)</th><th>النوع</th></tr>${up}${rows}</table></div>`);
+  }
+  act['f-up'] = () => {
+    TC.modal({
+      title: 'رفع خط جديد', html: `<div class="g2">${fld('ملف الخط (TTF / OTF)', '<input type="file" id="fu_f" accept=".ttf,.otf">')}${fld('اسم العائلة', '<input id="fu_n" placeholder="مثال: خط المؤسسة">')}${fld('الوزن', sel('fu_w', [[300, '300 خفيف'], [400, '400 عادي'], [700, '700 عريض'], [500, '500'], [600, '600'], [800, '800'], [900, '900']], 400))}${fld('النمط', sel('fu_s', [['normal', 'عادي'], ['italic', 'مائل']], 'normal'))}</div><p class="tcnote">لإضافة الوزن العريض لنفس الخط ارفعه مرة ثانية بنفس اسم العائلة ووزن 700.</p>`,
+      buttons: [{ t: 'رفع', cls: 'pr', fn: async () => { const f = $('#fu_f').files[0], n = $('#fu_n').value.trim(); if (!f || !n) { TC.toast('اختر الملف واكتب الاسم'); return false } if (!/\.(ttf|otf)$/i.test(f.name)) { TC.toast('المسموح TTF وOTF فقط'); return false } if (f.size > MAXF) { TC.toast('حجم الخط يتجاوز 10MB'); return false } try { await TC.api('POST', '/d/fonts', { family: n, weight: +$('#fu_w').value, style: $('#fu_s').value, data: await fileB64(f) }); S.fonts = null; TD._fontDone = null; TC.toast('تم رفع الخط'); TD.rerender() } catch (e) { err(e); return false } } }, { t: 'إلغاء' }]
+    });
+  };
+  act['f-del'] = async b => { if (!await TC.confirm('حذف هذا الخط؟ (لا يُحذف إن كان مستعملًا في قالب)', { danger: true, ok: 'حذف' })) return; try { await TC.api('DELETE', '/d/fonts/' + b.dataset.id); S.fonts = null; TC.toast('تم الحذف'); TD.rerender() } catch (e) { err(e) } };
+
+  /* ---------- إدارة المتغيرات ---------- */
+  const PF = [['ar', 'الاسم واللقب (عربي)'], ['en', 'الاسم واللقب (لاتيني)'], ['dob', 'تاريخ الميلاد'], ['pob', 'مكان الميلاد'], ['dobEn', 'تاريخ الميلاد (لاتيني)'], ['pobEn', 'مكان الميلاد (لاتيني)'], ['notes', 'ملاحظات']];
+  const PRF = [['name', 'اسم الدفعة / النشاط'], ['type', 'نوع التكوين'], ['level', 'المستوى'], ['session', 'رقم التجمع'], ['start', 'تاريخ البداية'], ['end', 'تاريخ النهاية'], ['place', 'المكان']];
+  const OFF = [['president', 'رئيس الرابطة'], ['dtw', 'المدير التقني الولائي'], ['dtr', 'المدير التقني الجهوي']];
+  const SRC = [['person', 'بيانات الشخص (قاعدة الأشخاص)'], ['promotion', 'بيانات الدفعة / النشاط'], ['issue', 'بيانات الإصدار (التاريخ / الرقم)'], ['official', 'اسم مسؤول (المنصب الفعّال)'], ['constant', 'قيمة ثابتة (مثل اسم الاتحادية)']];
+  const srcLabel = s => { const t = SRC.find(x => x[0] === s.type)[1].split(' (')[0]; if (s.type === 'constant') return `${t}: ${s.value}`; const m = { person: PF, promotion: PRF, official: OFF, issue: [['date', 'تاريخ الإصدار'], ['number', 'رقم الشهادة']] }[s.type]; const f = (m.find(x => x[0] === s.field) || [])[1] || (s.field.startsWith('extra.') ? 'حقل إضافي: ' + s.field.slice(6) : s.field); return `${t} ← ${f}` };
+  TD.officialNames = async () => { const os = await TC.needOfficials(); const o = {}; for (const p of ['president', 'dtw', 'dtr']) { const x = os.find(y => y.position === p && y.active); o[p] = x ? x.name : '' } return o };
+  TD.ctx = async (person, promotion, date, number) => ({ person: person || {}, promotion: promotion || {}, issue: { date: date || TC.today(), number: number || '' }, officials: await TD.officialNames() });
+  SV.vars = async () => {
+    const [vars, persons, promos] = await Promise.all([need.vars(true), TC.needPersons(true), TC.needPromos(true)]);
+    const pid = S.vPerson || (persons[0] && persons[0].id) || '', mid = S.vPromo || (promos[0] && promos[0].id) || '';
+    const ctx = await TD.ctx(persons.find(x => x.id === pid), promos.find(x => x.id === mid), TC.today(), '');
+    put(`<div class="bar noprint">${B('+ متغير جديد', 'v-new', 'pr')}<label>معاينة بشخص${sel('v_p', [['', '— بلا —'], ...persons.map(p => [p.id, p.ar || p.en])], pid, 'data-tdc="v-p"')}</label><label>الدفعة${sel('v_m', [['', '— بلا —'], ...promos.map(p => [p.id, p.name])], mid, 'data-tdc="v-m"')}</label></div>
+      <p class="tcnote">المتغير يُكتب في النص بصيغة <bdi dir="ltr">{{اسم_المتغير}}</bdi> ويُستبدل بقيمة كل شخص عند الإنتاج. يمكنك إضافة أي متغير جديد وربطه بحقل من بيانات الشخص أو الدفعة أو الإصدار أو بقيمة ثابتة، أو بحقل إضافي جديد تُدخله في بيانات الأشخاص (مثل رقم التسجيل).</p>
+      <div class="tw rtw"><table class="rt"><tr><th>الاسم في النص</th><th>التسمية</th><th>النوع</th><th>المصدر</th><th>القيمة التجريبية</th><th></th></tr>${vars.map(v => `<tr><td data-l="المتغير"><bdi dir="ltr">{{${h(v.key)}}}</bdi>${v.system ? ' <span class="tcb">أساسي</span>' : ''}</td><td data-l="التسمية">${h(v.label)}<br><small>${h(v.desc || '')}</small></td><td data-l="النوع">${{ text: 'نص', date: 'تاريخ', number: 'رقم' }[v.dtype]}</td><td data-l="المصدر">${h(srcLabel(v.src))}</td><td data-l="القيمة"><b>${h(TD.fmtValue(TD.rawValue(v, ctx), v)) || '<span class="tcb">فارغة</span>'}</b></td><td class="ac">${B('تعديل', 'v-edit', '', `data-id="${v.id}"`)}${v.system ? '' : B('حذف', 'v-del', 'dg', `data-id="${v.id}"`)}</td></tr>`).join('')}</table></div>`);
+  };
+  chg['v-p'] = b => { S.vPerson = b.value; TD.rerender() }; chg['v-m'] = b => { S.vPromo = b.value; TD.rerender() };
+  function varForm(v) {
+    const nv = !v; v = v || { key: '', label: '', dtype: 'text', src: { type: 'person', field: 'ar' }, desc: '', fmt: { date: 'DD/MM/YYYY', lang: 'ar', digits: 'latin', pad: 0, prefix: '', suffix: '', case: 'none', fallback: '' } };
+    const extras = (S.vars || []).filter(x => x.src.type === 'person' && x.src.field.startsWith('extra.')).map(x => x.src.field);
+    const fieldOpts = t => ({ person: [...PF, ...[...new Set(extras)].map(e => [e, 'حقل إضافي: ' + e.slice(6)]), ['__new', '+ حقل إضافي جديد…']], promotion: PRF, official: OFF, issue: [['date', 'تاريخ الإصدار'], ['number', 'رقم الشهادة']] }[t] || []);
+    const f = v.fmt;
+    const m = TC.modal({
+      title: nv ? 'متغير جديد' : 'تعديل المتغير', wide: true, html: `<div class="g2">${fld('اسم المتغير (يُكتب في النص)', `<input id="vf_k" dir="auto" value="${h(v.key)}" ${nv ? '' : 'disabled'} placeholder="مثال: رقم_التسجيل">`)}${fld('التسمية المعروضة', `<input id="vf_l" value="${h(v.label)}">`)}
+      ${fld('مصدر البيانات', sel('vf_t', SRC, v.src.type))}<div id="vf_fw">${''}</div>
+      ${fld('نوع البيانات', sel('vf_d', [['text', 'نص'], ['date', 'تاريخ'], ['number', 'رقم']], v.dtype))}${fld('الوصف', `<input id="vf_s" value="${h(v.desc)}">`)}</div>
+      <h4 style="margin:10px 0 4px">طريقة عرض القيمة</h4><div class="g2">
+      ${fld('صيغة التاريخ', sel('vf_df', [['DD/MM/YYYY', '15/03/2000'], ['DD-MM-YYYY', '15-03-2000'], ['DD.MM.YYYY', '15.03.2000'], ['YYYY-MM-DD', '2000-03-15'], ['D MMMM YYYY', '15 مارس 2000 (اسم الشهر)'], ['DDMMYYYY', '15032000'], ['MM/DD/YYYY', '03/15/2000']], f.date))}
+      ${fld('لغة اسم الشهر', sel('vf_ln', [['ar', 'عربي (جانفي، فيفري…)'], ['fr', 'Français'], ['en', 'English']], f.lang))}
+      ${fld('الأرقام', sel('vf_dg', [['latin', 'لاتينية 0123'], ['arabic', 'هندية ٠١٢٣']], f.digits))}${fld('تعبئة أصفار (للأرقام)', `<input id="vf_pd" type="number" min="0" max="12" value="${f.pad}">`)}
+      ${fld('نص قبل القيمة', `<input id="vf_pf" value="${h(f.prefix)}">`)}${fld('نص بعد القيمة', `<input id="vf_sf" value="${h(f.suffix)}">`)}
+      ${fld('حالة الأحرف', sel('vf_cs', [['none', 'كما هي'], ['upper', 'كبيرة UPPER'], ['lower', 'صغيرة lower'], ['title', 'أول كل كلمة']], f.case))}${fld('قيمة بديلة عند الفراغ', `<input id="vf_fb" value="${h(f.fallback)}">`)}</div><div id="vf_ex" class="tcnote"></div>`,
+      buttons: [{ t: 'حفظ', cls: 'pr', fn: save }, { t: 'إلغاء' }]
+    });
+    const fw = $('#vf_fw', m.el);
+    const drawField = () => {
+      const t = $('#vf_t', m.el).value;
+      if (t === 'constant') fw.innerHTML = fld('القيمة الثابتة', `<input id="vf_c" value="${h(v.src.value || '')}">`);
+      else { const cur = v.src.type === t ? v.src.field : fieldOpts(t)[0][0]; fw.innerHTML = fld('الحقل', sel('vf_f', fieldOpts(t), cur)) + `<div id="vf_xw"></div>`; const sf = $('#vf_f', m.el), xw = $('#vf_xw', m.el); const sh = () => { xw.innerHTML = sf.value === '__new' ? fld('اسم الحقل الإضافي الجديد', `<input id="vf_xn" dir="auto" placeholder="مثال: رقم_التسجيل" value="${h(nv ? $('#vf_k', m.el).value : '')}">`) : '' }; sf.onchange = sh; sh() }
+    };
+    $('#vf_t', m.el).onchange = () => { v = { ...v, src: { type: $('#vf_t', m.el).value, field: '' } }; drawField() }; drawField();
+    async function save() {
+      const t = $('#vf_t', m.el).value; let src = { type: t };
+      if (t === 'constant') src.value = $('#vf_c', m.el).value; else { let fv = $('#vf_f', m.el).value; if (fv === '__new') { const xn = ($('#vf_xn', m.el).value || '').trim(); if (!/^[\p{L}\p{N}_]{1,40}$/u.test(xn)) { TC.toast('اسم الحقل الإضافي: حروف وأرقام وشرطة سفلية فقط'); return false } fv = 'extra.' + xn } src.field = fv }
+      const body = { key: $('#vf_k', m.el).value.trim(), label: $('#vf_l', m.el).value, dtype: $('#vf_d', m.el).value, desc: $('#vf_s', m.el).value, src, fmt: { date: $('#vf_df', m.el).value, lang: $('#vf_ln', m.el).value, digits: $('#vf_dg', m.el).value, pad: +$('#vf_pd', m.el).value || 0, prefix: $('#vf_pf', m.el).value, suffix: $('#vf_sf', m.el).value, case: $('#vf_cs', m.el).value, fallback: $('#vf_fb', m.el).value } };
+      try { await (nv ? TC.api('POST', '/d/variables', body) : TC.api('PUT', '/d/variables/' + v.id, body)); S.vars = null; TC.toast('تم حفظ المتغير'); TD.rerender() } catch (e) { err(e); return false }
+    }
+  }
+  act['v-new'] = () => varForm(null);
+  act['v-edit'] = b => varForm(S.vars.find(x => x.id === b.dataset.id));
+  act['v-del'] = async b => { if (!await TC.confirm('حذف هذا المتغير؟ (لا يُحذف إن كان مستعملًا في قالب)', { danger: true, ok: 'حذف' })) return; try { await TC.api('DELETE', '/d/variables/' + b.dataset.id); S.vars = null; TC.toast('تم الحذف'); TD.rerender() } catch (e) { err(e) } };
+})();
