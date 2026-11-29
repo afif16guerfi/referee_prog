@@ -125,3 +125,20 @@ git push -u origin main
 - أي تصدير جديد يكفيه: `const off=pdfRtl.on(); try{ …html2canvas(…) } finally{ off() }`.
 - الاختبار: `tests/pdf-rtl/` (يتطلب Playwright): `node tests/pdf-rtl/run.js <مسار pdf-rtl.js> <اسم> tests/pdf-rtl/cases.json` ثم `python3 tests/pdf-rtl/cmp.py <اسم>`.
 - بعض المحركات (Firefox/Safari) لا تعكس شكل القوس عند `ctx.direction='rtl'` فيظهر `)01(`. يكشف `pdf-rtl.js` ذلك تلقائيًا ويبدّل جهة القوس عند الرسم فقط (حسب مستواه في BiDi). للاختبار: `EMU=1 node tests/pdf-rtl/run.js …` يحاكي هذا المحرك.
+
+## اللجنة الفنية – Commission Technique (وحدة مضافة)
+
+وحدة مستقلة داخل المشروع دون المساس بالوظائف القائمة (تبويب «اللجنة الفنية» في القائمة الجانبية).
+
+**الملفات**
+- `technical.js` — واجهة API تحت `/api/tc` (إعدادات، أشخاص، دفعات، تكوينات، مسؤولون وأختام، قوالب، ترقيم، شهادات، أرشيف، ملخص، سجل). مجموعات MongoDB: `tc_*`.
+- `public/tc-core.js` — أدوات: تواريخ، PDF وZIP وXLSX (كتابة/قراءة) دون مكتبات خارجية، طباعة.
+- `public/tc-render.js` — رسم الشهادات (9 قوالب مشاركة + الشهادة الاتحادية الثابتة FAF 2).
+- `public/tc-views.js`, `public/tc-views2.js`, `public/technical.css` — الواجهات.
+- `public/tc-assets/` — صورة الشهادة الاتحادية (منظّفة + الأصل) والشعارات.
+
+**الترقيم**: `DDMMYYYY/NNN`؛ يُحجز كل رقم في `tc_numbers` بمعرّف فريد (منع التكرار ذريًا)، ولا يُعاد استعمال رقم ملغى؛ إعادة الإصدار تحتفظ بالرقم وتُنشئ نسخة جديدة وتبقى القديمة «نسخة سابقة».
+
+**الاختبار**: `tests/tc/api.test.js` (53 فحصًا) عبر `tests/tc/start-test-server.sh` (يشغّل server.js الحقيقي على بدائل محاكاة لـ mongodb/express).
+
+**ملاحظات**: الصلاحيات: المشروع بمسؤول واحد؛ يمكن حصر الكتابة عبر `TC_READONLY_USERS`. يُحمَّل خط عربي من Google Fonts (يلزم اتصال في المتصفح). التصميم الاتحادي الوحيد المدعوم: FAF 2 المستوى 2.

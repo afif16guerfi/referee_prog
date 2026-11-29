@@ -70,12 +70,22 @@ const unsetTxt=()=>S.set.unset||'غير معين';
 function hdrLines(){const s=S.set;let L=[s.mh1,s.mh2,s.mh3].filter(Boolean);if(!L.length)L=[s.l1].filter(Boolean);return L}
 function footParts(){const s=S.set;return[['ph','phS','phL'],['em','emS','emL'],['web','webS','webL'],['ad','adS','adL']].filter(x=>s[x[0]]).map(x=>(s[x[1]]&&s[x[2]]?`<b>${esc(s[x[2]])}:</b> `:'')+`<bdi>${esc(s[x[0]])}</bdi>`)}
 const RL=['الحكم الرئيسي','الحكم المساعد الأول','الحكم المساعد الثاني'];
-function cols(wr,land){return wr?(land?[9,11,32,8,7,11,11,11]:[9,10,31,8,7,11.7,11.7,11.6]):[13,16,46,12,13]}
+/* أعمدة: التاريخ، الملعب، المقابلة، الصنف، التوقيت (+ الحكام الثلاثة). المقابلة لها أكبر حصة من العرض لتتسع للشعارين والاسمين في سطر واحد */
+function cols(wr,land){return wr?(land?[9,9,39,7,6,10,10,10]:[9,9,36,7,6,11,11,11]):[13,14,50,11,12]}
 function thead(wr,land){const w=cols(wr,land),h=['التاريخ','الملعب','المقابلة','الصنف','التوقيت',...(wr?RL:[])];return `<colgroup>${w.map(a=>`<col style="width:${a}%">`).join('')}</colgroup><thead><tr>${h.map(t=>`<th>${t}</th>`).join('')}</tr></thead>`}
 function rowH(m,wr){const lt=m.status=='moved'||m.status=='postponed';
-return `<tr><td>${esc(fd(m.date))}</td><td>${esc(nm('stad',m.stad))}</td><td><span class="rp-m">${tl(m.t1)}<b>${esc(nm('teams',m.t1))}</b><i>×</i><b>${esc(nm('teams',m.t2))}</b>${tl(m.t2)}</span>${lt?' <span class="rp-lb">مقابلة متأخرة</span>':''}${m.done?' <span class="rp-lb" style="background:#e6f4ea;color:#2e7d32;border-color:#2e7d32">✔ لُعبت</span>':''}</td><td>${esc(nm('cats',m.cat))}</td><td>${esc(ft(m.time))}</td>${wr?m.refs.map(r=>r?`<td class="rp-rf">${esc(nm('ref',r))}</td>`:`<td class="rp-nr">${esc(unsetTxt())}</td>`).join(''):''}</tr>`}
-/* إبقاء المقابلة في سطر واحد: يُصغَّر الخط تدريجيًا (حتى حد أدنى مقروء) إن لم يتسع الاسمان */
-function fitM(el){if(!el)return;const b=el.querySelectorAll('b');if(b.length<2)return;let fs=parseFloat(getComputedStyle(el).fontSize)||13;while(fs>9.5&&Math.abs(b[0].offsetTop-b[1].offsetTop)>4){fs-=.5;el.style.fontSize=fs+'px';el.style.gap='4px'}}
+return `<tr><td>${esc(fd(m.date))}</td><td>${esc(nm('stad',m.stad))}</td><td class="rp-mc"><span class="rp-m">${tl(m.t1)}<b>${esc(nm('teams',m.t1))}</b><i>×</i><b>${esc(nm('teams',m.t2))}</b>${tl(m.t2)}</span>${lt?' <span class="rp-lb">مقابلة متأخرة</span>':''}${m.done?' <span class="rp-lb" style="background:#e6f4ea;color:#2e7d32;border-color:#2e7d32">✔ لُعبت</span>':''}</td><td>${esc(nm('cats',m.cat))}</td><td>${esc(ft(m.time))}</td>${wr?m.refs.map(r=>r?`<td class="rp-rf">${esc(nm('ref',r))}</td>`:`<td class="rp-nr">${esc(unsetTxt())}</td>`).join(''):''}</tr>`}
+/* إبقاء المقابلة (شعار المستضيف + اسمه + الفاصل + اسم الضيف + شعاره) في سطر أفقي واحد داخل خانتها دون التفاف أو خروج عن حدودها:
+   1) تُحجز الخانة بعرضها الفعلي، 2) يُصغَّر الخط تدريجيًا حتى حد أدنى مقروء (والشعاران بوحدة em فيتناسبان معه تلقائيًا)،
+   3) يُصغَّر الفراغ بين العناصر، 4) كحل أخير يُصغَّر السطر كاملًا بنسبة واحدة (دون تشويه الشعارات). تُعاد المعايرة بعد تحميل الشعارات لأن عرضها يتغير عندئذٍ. */
+function fitM(el){if(!el)return;const td=el.closest('td');if(!td)return;
+ el.querySelectorAll('img').forEach(i=>{if(!i.complete&&!i._fm){i._fm=1;i.addEventListener('load',()=>fitM(el),{once:true})}});
+ const cs=getComputedStyle(td),av=td.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);if(!(av>0))return;
+ el.style.fontSize='';el.style.gap='';el.style.transform='';
+ let fs=parseFloat(getComputedStyle(el).fontSize)||13;const MIN=9.5;
+ while(el.offsetWidth>av+.5&&fs>MIN){fs=Math.max(MIN,fs-.5);el.style.fontSize=fs+'px'}
+ if(el.offsetWidth>av+.5)el.style.gap='3px';
+ if(el.offsetWidth>av+.5){el.style.transformOrigin=cs.direction=='rtl'?'100% 50%':'0 50%';el.style.transform=`scale(${(av/el.offsetWidth).toFixed(4)})`}}
 function groups(list,wr){if(window.RPO)return RPO.blocks(list,wr).map(b=>b.ms);const gs={};sorted(list).forEach(m=>(gs[m.round+'|'+m.cat+'|'+m.grp]??=[]).push(m));return Object.values(gs)}
 
 /* ----- بناء الصفحات (ترقيم الصفحات بقياس الارتفاع الفعلي: لا قص ولا تداخل) ----- */
@@ -119,7 +129,7 @@ if(!list.length){st.innerHTML='<div class="rpx-msg">لا توجد مقابلات
 const host=tmpHost();try{const r=build(list,O.wr,isLand(),host);PG=r.pages.map(p=>p.cloneNode(true));PW0=r.W;PH0=r.H}finally{host.remove()}
 if(CUR>=PG.length)CUR=PG.length-1;if(CUR<0)CUR=0;show()}
 function show(){const st=UI.querySelector('.rpx-stage');if(!PG.length)return;const avail=Math.max(200,st.clientWidth-(innerWidth<=820?16:28)),s=Math.min(1,avail/PW0),el=PG[CUR];
-st.innerHTML='';const sc=document.createElement('div');sc.className='rpx-sc';sc.style.cssText=`width:${PW0*s}px;height:${PH0*s}px`;el.style.transform=`scale(${s})`;sc.appendChild(el);st.appendChild(sc);
+st.innerHTML='';const sc=document.createElement('div');sc.className='rpx-sc';sc.style.cssText=`width:${PW0*s}px;height:${PH0*s}px`;el.style.transform=`scale(${s})`;sc.appendChild(el);st.appendChild(sc);el.querySelectorAll('.rp-m').forEach(fitM);
 UI.querySelector('.rpx-pn').textContent=`صفحة ${CUR+1} من ${PG.length}`;UI.querySelector('.rpx-pv .pv-p').disabled=CUR<=0;UI.querySelector('.rpx-pv .pv-n').disabled=CUR>=PG.length-1}
 const rr=()=>{clearTimeout(TMR);TMR=setTimeout(()=>{CUR=Math.min(CUR,99);render()},120)};
 
@@ -175,7 +185,7 @@ const land=isLand(),A4=land?[297,210]:[210,297];let res=null,on=false;
 /* المحاولة 1: حاوية خارج الشاشة. إن خرجت صفحة بيضاء تُعاد المحاولة مرة واحدة بحاوية داخل نطاق الشاشة (خلف الواجهة) */
 for(let at=0;at<2&&!res;at++){if(host)host.remove();host=pdfHost(on);const r=build(list,O.wr,land,host);
 if(!ready(r.pages))throw Object.assign(new Error('تعذر تجهيز محتوى التقرير'),{code:'empty'});
-if(window.pdfRtl)pdfRtl.scan(host);await waitImgs(host);await nextFrame();const out=[];let bad=false;
+if(window.pdfRtl)pdfRtl.scan(host);await waitImgs(host);host.querySelectorAll('.rp-m').forEach(fitM);await nextFrame();const out=[];let bad=false;
 for(const pg of r.pages){const cv=await html2canvas(pg,{scale:2,backgroundColor:'#ffffff',width:r.W,height:r.H,windowWidth:r.W,useCORS:true,logging:false,onclone:(d,el)=>forceVis(el)});if(blank(cv)){bad=true;break}out.push(cv)}
 if(bad)on=true;else res=out}
 if(!res)throw Object.assign(new Error('الصفحات المُنتَجة فارغة'),{code:'blank'});

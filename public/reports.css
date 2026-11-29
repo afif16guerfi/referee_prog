@@ -41,9 +41,12 @@
 .rp-t td.rp-nr{color:#777;font-weight:600;font-style:italic}
 .rp-t td.rp-rf{font-weight:700}
 .rp-t .rp-lb{display:inline-block;border-radius:10px;padding:0 8px;font-size:11px;font-weight:700;background:#e7eefb;color:#24407a;border:1px solid #24407a;margin-inline-start:4px}
-.rp-m{display:inline-flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px}
-.rp-m img.tl{height:22px;width:auto;max-width:32px;object-fit:contain}
-.rp-m i{font-style:normal;font-weight:800;color:var(--hd)}
+/* خانة المقابلة: سطر أفقي واحد دائمًا (لا التفاف للأسماء ولا للشعارات). الحجم بوحدة em ليتناسب الشعاران مع الخط عند التصغير، وفي fitM بـ reports.js المعايرة */
+.rp-t td.rp-mc{padding-left:3px;padding-right:3px;white-space:normal}
+.rp-m{display:inline-flex;align-items:center;justify-content:center;flex-wrap:nowrap;white-space:nowrap;overflow-wrap:normal;word-break:keep-all;gap:5px;font-size:.95em;max-width:none}
+.rp-m b{flex:none;white-space:nowrap;overflow-wrap:normal}
+.rp-m img.tl{flex:none;height:1.7em;width:auto;max-width:2.4em;object-fit:contain}
+.rp-m i{flex:none;font-style:normal;font-weight:800;color:var(--hd)}
 /* نمط الشبكة: إطار خارجي مستدير وخطوط داخلية رفيعة */
 .rp-t.grid{border:1.5px solid var(--bd);border-radius:var(--rr,8px)}
 .rp-t.grid th:not(:last-child),.rp-t.grid td:not(:last-child){border-inline-end:1px solid var(--bd)}

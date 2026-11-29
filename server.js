@@ -50,9 +50,11 @@ app.put('/api/data',auth,W(async(q,r)=>{const id=await sid(q,r);if(!id)return;co
 {const cur=await col.findOne({_id:SK(id)}),bad=validateSeason(cur&&cur.data,d);if(bad)return r.status(bad.status).json({error:bad.error,code:bad.code,details:bad.details})}
 await col.updateOne({_id:SK(id)},{$set:{data:d,at:new Date()}},{upsert:true});r.json({ok:true})}));
 app.post('/api/account',auth,W(async(q,r)=>{const{cur,u,p}=q.body||{},a=await A();if(!await bcrypt.compare(String(cur||''),a.h))return r.status(403).json({error:'كلمة المرور الحالية غير صحيحة'});if(p&&String(p).length<8)return r.status(400).json({error:'كلمة المرور الجديدة قصيرة (8 أحرف على الأقل)'});const n=String(u||a.u).trim();await col.updateOne({_id:'admin'},{$set:{u:n,h:p?await bcrypt.hash(String(p),12):a.h}});r.json({ok:true,u:n})}));
+/* وحدة اللجنة الفنية (Commission Technique): مسارات /api/tc ومجموعاتها tc_* مستقلة عن بقية النظام */
+const TC=require('./technical')(app,{auth,W});
 app.use(express.static(path.join(__dirname,'public')));
 app.use((e,q,r,n)=>{console.error(e);r.status(500).json({error:'خطأ في الخادم'})});
 /* إبقاء الخدمة مستيقظة على Render (المجاني): طلب ذاتي كل 10 دقائق إلى /healthz. Render يضبط RENDER_EXTERNAL_URL تلقائيًا */
 const SELF=process.env.RENDER_EXTERNAL_URL||process.env.KEEP_ALIVE_URL;
 if(SELF){const u=SELF.replace(/\/$/,'')+'/healthz';setInterval(()=>{fetch(u).catch(()=>{})},10*60*1000)}
-MongoClient.connect(MONGODB_URI).then(c=>{col=c.db(DB_NAME).collection('kv');return ensureSeasons().then(()=>app.listen(PORT,()=>console.log('listening on '+PORT)))}).catch(e=>{console.error('Mongo connection failed:',e.message);process.exit(1)});
+MongoClient.connect(MONGODB_URI).then(c=>{col=c.db(DB_NAME).collection('kv');return TC.init(c.db(DB_NAME)).then(()=>ensureSeasons()).then(()=>app.listen(PORT,()=>console.log('listening on '+PORT)))}).catch(e=>{console.error('Mongo connection failed:',e.message);process.exit(1)});
