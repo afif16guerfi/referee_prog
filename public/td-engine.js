@@ -31,6 +31,7 @@
   ];
   TD.WEIGHTS = [[300, 'خفيف Light'], [400, 'عادي Regular'], [500, 'متوسط Medium'], [600, 'شبه عريض'], [700, 'عريض Bold'], [800, 'عريض جدًا']];
   const upl = new Map();   // family → {weight,style}[] للخطوط المرفوعة
+  const meta = new Map();  // family → اسم العرض (من مكتبة الخطوط)
   TD.fontCss = f => {
     const d = TD.FONTS.find(x => x.n === f);
     if (d) return `"${f}",${d.fb || (d.ar ? AR_FB : 'Arial,sans-serif')}`;
@@ -48,11 +49,15 @@
         const k = f.id; if (TD._fontDone && TD._fontDone.has(k)) continue; (TD._fontDone = TD._fontDone || new Set()).add(k);
         try {
           const buf = await (await TC.fetchBlob('/d/blob/' + f.blob)).arrayBuffer(); const ff = new FontFace(f.family, buf, { weight: String(f.weight), style: f.style }); await ff.load(); document.fonts.add(ff);
-          const a = upl.get(f.family) || []; a.push({ weight: f.weight, style: f.style }); upl.set(f.family, a);
+          const a = upl.get(f.family) || []; a.push({ weight: f.weight, style: f.style }); upl.set(f.family, a); if (f.displayName) meta.set(f.family, f.displayName);
         } catch (e) { console.warn('font', f.family, e.message); TD._fontDone.delete(k) }
       }
     },
     names() { return [...TD.FONTS.map(f => f.n), ...upl.keys()] },
+    /* هل الخط متاح (مدمج أو من مكتبة الخطوط)؟ وإلا يظهر تحذير واضح بدل الاستبدال الصامت */
+    has(f) { return upl.has(f) || TD.FONTS.some(x => x.n === f) },
+    isLib(f) { return upl.has(f) },
+    label(f) { return upl.has(f) ? (meta.get(f) && meta.get(f) !== f ? `${meta.get(f)} (${f})` : f) + ' ★' : f },
     /* ينتظر تحميل أوزان/أنماط الخطوط المستعملة فعلًا (مع مهلة حتى لا يتجمد العرض دون إنترنت) */
     async ensure(combos) {
       const jobs = [...combos].map(c => { const [f, w, i, smp] = c.split('|'); return document.fonts.load(`${i === '1' ? 'italic ' : ''}${w} 24px "${f}"`, smp || 'مرحبا Abc 123').catch(() => 0) });
@@ -279,6 +284,7 @@
       if (it.type === 'text') {
         if (it.bgc) { ctx.save(); ctx.globalAlpha *= it.bga; ctx.fillStyle = it.bgc; ctx.fillRect(0, 0, it.w, it.h); ctx.restore() }
         const w = []; const L = TD.layoutText(it, env.values || {}, w); drawText(ctx, it, L); for (const x of w) env.warnings.push({ ...x, id: it.id, name: it.name });
+        if (!env.noFontCheck) { const fs = new Set([(it.st && it.st.f) || BASE.f]); for (const r of it.runs || []) if (r.f) fs.add(r.f); for (const f of fs) if (!TD.fonts.has(f) && !(env.warnings.some(x => x.kind === 'font' && x.key === f))) env.warnings.push({ kind: 'font', key: f, id: it.id, name: it.name }) }
       } else if (it.type === 'shape') drawShape(ctx, it);
       else {
         const im = env.images && env.images.get(it.lib);
@@ -313,6 +319,13 @@
   TD.blob = (cv, fmt, q = 0.92) => new Promise(r => cv.toBlob(r, fmt === 'png' ? 'image/png' : 'image/jpeg', q));
   TD.EXPORT_W = { normal: 2339, high: 3508 };
   /* وصف تحذير بالعربية */
-  TD.warnText = w => ({ overflow: 'النص يتجاوز المساحة المحددة', shrunk: `صُغِّر الخط تلقائيًا إلى ${w.pct}%`, empty: `قيمة المتغير «${w.key}» فارغة`, unknown: `متغير غير معروف «${w.key}»`, image: 'تعذر تحميل صورة' }[w.kind] || w.kind);
+  TD.warnText = w => ({ overflow: 'النص يتجاوز المساحة المحددة', shrunk: `صُغِّر الخط تلقائيًا إلى ${w.pct}%`, empty: `قيمة المتغير «${w.key}» فارغة`, unknown: `متغير غير معروف «${w.key}»`, image: 'تعذر تحميل صورة', font: `الخط «${w.key}» غير موجود في مكتبة الخطوط (لن يُستبدل بصمت: ارفعه إلى المكتبة)` }[w.kind] || w.kind);
+  /* رسم شهادة صادرة من نسختها الثابتة (وثيقة التصميم والنموذج والصور والخطوط وقت الإصدار + القيم المطبوعة) */
+  TD.snapEnv = async snap => {
+    await TD.fonts.loadUploaded(snap.fonts.map(f => ({ id: f.id, family: f.family, weight: f.weight, style: f.style, blob: f.blob, displayName: f.displayName })));
+    const env = { bgBlob: snap.bg.blob, lib: new Map(snap.lib.map(x => [x.id, { blob: x.blob }])), images: new Map(), values: {}, bg: null, noFontCheck: false };
+    await TD.prepare(snap.doc, env); return env;
+  };
+  TD.renderSnap = async (snap, values, width, reuse) => { snap._env = snap._env || await TD.snapEnv(snap); snap._env.values = values || {}; return TD.renderCanvas(snap.doc, snap._env, width, reuse) };
   TD.BASE = BASE;
 })();

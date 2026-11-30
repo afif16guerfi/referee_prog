@@ -26,9 +26,9 @@
       const need = TD.need; await Promise.all([need.bgs(true), need.lib(true), need.vars(true), need.fonts(true), need.cats(), TC.needPersons(true), TC.needPromos(true), TC.needOfficials(true)]);
       let design;
       if (o.designId) design = (await TC.api('GET', '/d/designs/' + o.designId)).item;
-      else { const bg = S.bgs.find(b => b.id === o.bgId); if (!bg) throw new Error('النموذج غير موجود'); const r = bg.w / bg.h; design = { id: '', name: o.name, cat: o.cat || bg.cat, bg: bg.id, rev: 0, doc: { w: r >= 1 ? 1123 : Math.round(1123 * r), h: r >= 1 ? Math.round(1123 / r) : 1123, items: [], guides: { v: [], h: [] } } } }
+      else { const bg = S.bgs.find(b => b.id === o.bgId); if (!bg) throw new Error('النموذج غير موجود'); const r = bg.w / bg.h; design = { id: '', name: o.name, cat: o.cat || bg.cat, kind: o.kind || bg.kind || '', bg: bg.id, rev: 0, doc: { w: r >= 1 ? 1123 : Math.round(1123 * r), h: r >= 1 ? Math.round(1123 / r) : 1123, items: [], guides: { v: [], h: [] } } } }
       const bg = S.bgs.find(b => b.id === design.bg); if (!bg) throw new Error('نموذج الشهادة المرتبط بهذا القالب غير موجود');
-      E = { design: { id: design.id, name: design.name, cat: design.cat, bg: design.bg, rev: design.rev }, doc: { w: design.doc.w, h: design.doc.h, items: clone(design.doc.items), guides: clone(design.doc.guides || { v: [], h: [] }) }, sel: new Set(), zoom: 1, hist: [], hi: -1, dirty: !design.id, snap: true, showGuides: true, clean: false, env: { bgBlob: bg.blob, lib: TD.libMap(), images: new Map(), values: {}, bg: null }, person: S.edPerson || '', promo: S.edPromo || '', warnings: [], clip: S.clip || [], bgMeta: bg, rng: null };
+      E = { design: { id: design.id, name: design.name, cat: design.cat, kind: design.kind || '', bg: design.bg, rev: design.rev }, doc: { w: design.doc.w, h: design.doc.h, items: clone(design.doc.items), guides: clone(design.doc.guides || { v: [], h: [] }) }, sel: new Set(), zoom: 1, hist: [], hi: -1, dirty: !design.id, snap: true, showGuides: true, clean: false, env: { bgBlob: bg.blob, lib: TD.libMap(), images: new Map(), values: {}, bg: null }, person: S.edPerson || '', promo: S.edPromo || '', warnings: [], clip: S.clip || [], bgMeta: bg, rng: null };
       E.personList = await TC.needPersons(); E.promoList = await TC.needPromos(); if (!E.person && E.personList[0]) E.person = E.personList[0].id;
       build(); commit(true); await refreshValues(); await prepare(); fit(); redraw(); syncAll();
     } catch (e) { E = null; err(e); } finally { pr.close() }
@@ -362,7 +362,7 @@
     } else html += `<label class="tdn">الشفافية %<input type="number" min="0" max="100" data-k="op" value="${Math.round(s[0].op * 100)}"></label>${chk('locked', s.every(i => i.locked), 'قفل الكل')}`;
     box.innerHTML = html; if (single && it.type === 'text') initEditor(it);
   }
-  const FONTS_OPT = () => TD.fonts.names().map(n => [n, n]);
+  const FONTS_OPT = () => TD.fonts.names().map(n => [n, TD.fonts.label(n)]);
   function textProps(it) {
     const st = { ...TD.BASE, ...it.st }, vars = S.vars;
     return `<h4>النص</h4><div id="ed_tb" class="tdtb"><select id="ed_ff" title="الخط">${opt(FONTS_OPT(), st.f)}</select><input id="ed_fs" type="number" min="4" max="600" value="${st.z}" title="حجم الخط"><select id="ed_fw" title="الوزن">${opt(TD.WEIGHTS, st.w)}</select><input id="ed_fc" type="color" value="${st.c}" title="لون الخط">
@@ -476,14 +476,14 @@
   async function thumb() { const { canvas } = await TD.renderCanvas(E.doc, E.env, 480); return canvas.toDataURL('image/jpeg', .8) }
   async function save(asNew, name) {
     if (!E.design.name.trim()) { TC.toast('اكتب اسم القالب'); return } await prepare();
-    const body = { name: name || E.design.name, cat: E.design.cat, doc: { items: E.doc.items, guides: E.doc.guides }, thumb: await thumb() };
+    const body = { name: name || E.design.name, cat: E.design.cat, kind: E.design.kind, doc: { items: E.doc.items, guides: E.doc.guides }, thumb: await thumb() };
     try {
       let r; if (E.design.id && !asNew) { body.rev = E.design.rev; r = await TC.api('PUT', '/d/designs/' + E.design.id, body) } else r = await TC.api('POST', '/d/designs', { ...body, bg: E.design.bg });
       E.design.id = r.item.id; E.design.rev = r.item.rev; E.design.name = r.item.name; $('#ed_name').value = r.item.name; E.dirty = false; $('#ed_dirty').style.display = 'none'; S.designs = null; TC.toast('تم حفظ القالب'); return true;
     } catch (e) { if (e.data && e.data.code === 'STALE') TC.modal({ title: 'تعارض في الحفظ', html: `<p>${h(e.message)}</p>` }); else err(e); return false }
   }
   function saveAs() { TC.modal({ title: 'حفظ نسخة باسم جديد', html: `<label>اسم القالب الجديد<input id="sa_n" value="${h(E.design.name)} (نسخة)"></label>`, buttons: [{ t: 'حفظ', cls: 'pr', fn: async () => { const n = $('#sa_n').value.trim(); if (!n) return false; E.design.id = ''; const ok = await save(true, n); if (!ok) return false } }, { t: 'إلغاء' }] }) }
-  async function produce() { if (E.dirty || !E.design.id) { const ok = await save(); if (!ok) return } const id = E.design.id; await closeEditor(true); S.pr.designId = id; TD.setSub('prod') }
+  async function produce() { if (E.dirty || !E.design.id) { const ok = await save(); if (!ok) return } const id = E.design.id; await closeEditor(true); TD.setSub('tpls') }
   TD.closeEditor = closeEditor;
   act['dz-open'] = b => TD.openEditor({ designId: b.dataset.id });
 })();

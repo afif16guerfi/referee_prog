@@ -5,7 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "start:local": "node --env-file=.env server.js"
+    "start:local": "node --env-file=.env server.js",
+    "test": "node tests/tc/phase1.test.js && node tests/tc/system.test.js"
   },
   "engines": {
     "node": ">=18"
@@ -13,6 +14,7 @@
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "express": "^4.19.2",
+    "fontkit": "^3.0.0",
     "jsonwebtoken": "^9.0.2",
     "mongodb": "^6.8.0"
   },

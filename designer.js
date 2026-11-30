@@ -44,7 +44,11 @@ const DEF_CATS = {
 };
 
 module.exports = function mountDesigner(ctx) {
-  const { R, C, bad, audit, rid, S, SL } = ctx;
+  const { R, C, bad, audit, rid, S, SL } = ctx, X = ctx.X || {};
+  const crypto = require('crypto'); let fontkit = null; try { fontkit = require('fontkit') } catch (e) { console.error('fontkit غير متوفر: سيُكتفى بفحص ترويسة الخط') }
+  const KINDS = ['participation', 'federal'], KIND_AR = { participation: 'شهادة مشاركة', federal: 'شهادة اتحادية' };
+  const kindFromCat = n => /اتحاد|federal|faf/i.test(n || '') ? 'federal' : /مشارك|participation/i.test(n || '') ? 'participation' : '';
+  const FONT_CATS = ['arabic', 'french', 'multi', 'formal', 'decorative'];
   const num = (v, lo, hi, d) => { v = Number(v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d };
   const bool = v => v === true;
   const color = (v, d) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v)) ? v.toLowerCase() : d;
@@ -63,7 +67,25 @@ module.exports = function mountDesigner(ctx) {
     const h = buf.toString('latin1', 0, 4);
     if (h === '\x00\x01\x00\x00' || h === 'true') return 'ttf';
     if (h === 'OTTO') return 'otf';
+    if (h === 'wOFF') return 'woff';
+    if (h === 'wOF2') return 'woff2';
     return '';
+  }
+  const FONT_MIME = { ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2' };
+  /* يتحقق أن الملف خط حقيقي ويقرأ اسمه ووزنه ونمطه ودعمه للعربية واللاتينية */
+  function parseFont(buf) {
+    const ext = sniffFont(buf); if (!ext) throw err('الملف ليس خطًا صالحًا: المسموح TTF وOTF وWOFF وWOFF2 فقط');
+    const info = { ext, family: '', sub: '', weight: 400, style: 'normal', ar: false, latin: false, glyphs: 0, ps: '' };
+    if (fontkit) {
+      let f; try { f = fontkit.create(buf) } catch (e) { throw err('ملف الخط تالف أو غير مدعوم') }
+      if (f && f.fonts) f = f.fonts[0];
+      info.family = String(f.familyName || '').replace(/[\"';{}\\]/g, '').trim().slice(0, 60); info.sub = String(f.subfamilyName || ''); info.ps = String(f.postscriptName || ''); info.glyphs = f.numGlyphs || 0;
+      const w = f['OS/2'] && f['OS/2'].usWeightClass; if (w) info.weight = Math.min(900, Math.max(100, Math.round(w / 100) * 100));
+      info.style = (f.italicAngle && f.italicAngle !== 0) || /italic|oblique|مائل/i.test(info.sub) ? 'italic' : 'normal';
+      try { info.ar = !!(f.hasGlyphForCodePoint(0x0627) && f.hasGlyphForCodePoint(0x0628)); info.latin = !!(f.hasGlyphForCodePoint(0x61) && f.hasGlyphForCodePoint(0xe9)) } catch (e) { }
+      if (info.glyphs < 1) throw err('ملف الخط لا يحتوي على رموز');
+    }
+    return info;
   }
   async function putBlob(buf, mime) {
     const id = rid(), n = Math.max(1, Math.ceil(buf.length / CHUNK));
@@ -77,14 +99,16 @@ module.exports = function mountDesigner(ctx) {
     for (let i = 1; i < first.n; i++) { const p = await C('dblob').findOne({ _id: id + ':' + i }); if (!p) return null; parts.push(Buffer.from(p.d, 'base64')) }
     return { mime: first.mime, buf: Buffer.concat(parts) };
   }
-  const delBlob = id => id ? C('dblob').deleteMany({ blob: id }).catch(() => {}) : null;
+  /* لا يُحذف أي ملف مثبَّت داخل نسخة أرشيفية ثابتة (dsnap.blobs) حتى لو حُذف/استُبدل مصدره */
+  const delBlob = async id => { if (!id) return null; try { if (await C('dsnap').findOne({ blobs: id })) return null; return await C('dblob').deleteMany({ blob: id }) } catch (e) { return null } };
+  const snapsUsing = async (field, val) => (await C('dsnap').find({ [field]: val }).toArray());
   /* يقرأ ملفًا base64 من الطلب ويتحقق من حجمه ونوعه */
   function readUpload(b, kind) {
     const d = typeof b.data === 'string' ? b.data : '';
     if (!d || !/^[A-Za-z0-9+/=]+$/.test(d)) throw err('لم يصل الملف أو أن صيغته غير صالحة');
     const buf = Buffer.from(d, 'base64');
     if (buf.length > MAX_FILE) throw err('حجم الملف يتجاوز 10MB');
-    if (kind === 'font') { const f = sniffFont(buf); if (!f) throw err('الخط غير صالح: المسموح TTF وOTF فقط'); return { buf, mime: f === 'ttf' ? 'font/ttf' : 'font/otf', ext: f } }
+    if (kind === 'font') { const info = parseFont(buf); return { buf, mime: FONT_MIME[info.ext], ext: info.ext, info } }
     const mime = sniff(buf); if (!mime) throw err('صيغة الصورة غير مدعومة: المسموح PNG وJPG وWEBP');
     return { buf, mime };
   }
@@ -132,21 +156,29 @@ module.exports = function mountDesigner(ctx) {
   const designsUsing = async (field, id) => (await C('ddes').find({ [field]: id }).toArray()).map(d => ({ id: d._id, name: d.name }));
 
   /* ---------- النماذج الفارغة والمكتبة (منطق مشترك) ---------- */
-  const pubAsset = a => ({ id: a._id, name: a.name, cat: a.cat || '', mime: a.mime, w: a.w, h: a.h, size: a.size, blob: a.blob, thumb: a.thumb || '', source: a.source || null, createdAt: a.createdAt, updatedAt: a.updatedAt });
+  const pubAsset = a => ({ id: a._id, name: a.name, cat: a.cat || '', kind: a.kind || '', archived: !!a.archived, mime: a.mime, w: a.w, h: a.h, size: a.size, blob: a.blob, thumb: a.thumb || '', source: a.source || null, createdAt: a.createdAt, updatedAt: a.updatedAt });
   function assetRoutes(path, coll, refField, label, scope) {
     R('get', path, 'view', async (q, r) => {
       const f = {}; if (q.query.cat) f.cat = String(q.query.cat);
+      if (scope === 'model') { if (q.query.kind) f.kind = q.query.kind === 'none' ? '' : String(q.query.kind); const ar = q.query.archived; if (ar === '1') f.archived = true; else if (ar !== 'all') f.archived = { $ne: true } }
       let items = await C(coll).find(f).sort({ createdAt: -1 }).toArray();
       const qs = S(q.query.q, 60).toLowerCase(); if (qs) items = items.filter(a => a.name.toLowerCase().includes(qs));
       r.json({ items: items.map(pubAsset) });
     });
     R('post', path, 'manage', async (q, r) => {
       const b = q.body || {}, name = S(b.name, 100); if (!name) return bad(r, 'اكتب اسمًا للملف');
-      const cat = b.cat ? String(b.cat) : ''; if (cat && !await C('dcat').findOne({ _id: cat, scope })) return bad(r, 'التصنيف غير موجود');
+      let cat = b.cat ? String(b.cat) : '', kind = '';
+      if (scope === 'model') {
+        if (b.kind && !KINDS.includes(b.kind)) return bad(r, 'نوع النموذج غير صالح');
+        kind = b.kind || '';
+        if (!cat && kind) { const c0 = (await C('dcat').find({ scope }).toArray()).find(c => kindFromCat(c.name) === kind); if (c0) cat = c0._id }
+      }
+      if (cat && !await C('dcat').findOne({ _id: cat, scope })) return bad(r, 'التصنيف غير موجود');
       if (scope === 'model' && !cat) return bad(r, 'اختر تصنيف النموذج');
+      if (scope === 'model' && !kind) { const c1 = await C('dcat').findOne({ _id: cat }); kind = kindFromCat(c1 && c1.name) }
       const up = readUpload(b), w = num(b.w, 1, 20000, 0), h = num(b.h, 1, 20000, 0); if (!w || !h) return bad(r, 'أبعاد الصورة غير معروفة');
       const blob = await putBlob(up.buf, up.mime), now = new Date();
-      const a = { _id: rid(), name, cat, mime: up.mime, w: Math.round(w), h: Math.round(h), size: up.buf.length, blob, thumb: thumbOk(b.thumb), source: b.source && typeof b.source === 'object' ? { type: S(b.source.type, 10), file: S(b.source.file, 120), page: num(b.source.page, 1, 9999, 1) } : null, createdAt: now, updatedAt: now };
+      const a = { _id: rid(), name, cat, ...(scope === 'model' ? { kind, archived: false } : {}), mime: up.mime, w: Math.round(w), h: Math.round(h), size: up.buf.length, blob, thumb: thumbOk(b.thumb), source: b.source && typeof b.source === 'object' ? { type: S(b.source.type, 10), file: S(b.source.file, 120), page: num(b.source.page, 1, 9999, 1) } : null, createdAt: now, updatedAt: now };
       await C(coll).insertOne(a); audit(q, 'create', coll, a._id, `رفع ${label}: ${name}`); r.json({ item: pubAsset(a) });
     });
     R('put', path + '/:id', 'manage', async (q, r) => {
@@ -154,6 +186,11 @@ module.exports = function mountDesigner(ctx) {
       const set = { updatedAt: new Date() }, b = q.body || {};
       if (b.name !== undefined) { set.name = S(b.name, 100); if (!set.name) return bad(r, 'اكتب اسمًا') }
       if (b.cat !== undefined) { const cat = b.cat ? String(b.cat) : ''; if (cat && !await C('dcat').findOne({ _id: cat, scope })) return bad(r, 'التصنيف غير موجود'); if (scope === 'model' && !cat) return bad(r, 'اختر تصنيف النموذج'); set.cat = cat }
+      if (scope === 'model' && b.kind !== undefined) {
+        if (!KINDS.includes(b.kind)) return bad(r, 'نوع النموذج غير صالح');
+        if (b.kind !== a.kind && await C('ddes').countDocuments({ bg: a._id })) return bad(r, 'لا يمكن تغيير نوع نموذج عليه تصاميم. انسخه كنموذج جديد بالنوع المطلوب.', 409);
+        set.kind = b.kind
+      }
       await C(coll).updateOne({ _id: a._id }, { $set: set }); audit(q, 'update', coll, a._id, `تعديل ${label}: ${set.name || a.name}`);
       r.json({ item: pubAsset({ ...a, ...set }) });
     });
@@ -170,26 +207,65 @@ module.exports = function mountDesigner(ctx) {
       const a = await C(coll).findOne({ _id: q.params.id }); if (!a) return bad(r, 'العنصر غير موجود', 404);
       const used = await designsUsing(refField, a._id);
       if (used.length) return bad(r, `لا يمكن الحذف: مرتبط بـ ${used.length} قالب تصميم (${used.slice(0, 5).map(x => x.name).join('، ')}).`, 409, { used });
+      const arch = await snapsUsing(scope === 'model' ? 'refs.bg' : 'refs.lib', a._id);
+      if (arch.length) return bad(r, `لا يمكن الحذف: تعتمد عليه شهادات مؤرشفة (${arch.length} نسخة تصميم). يمكنك أرشفته بدل الحذف.`, 409, { code: 'IN_ARCHIVE' });
       await C(coll).deleteOne({ _id: a._id }); await delBlob(a.blob); audit(q, 'delete', coll, a._id, `حذف ${label}: ${a.name}`); r.json({ ok: true });
     });
   }
   assetRoutes('/d/backgrounds', 'dbg', 'refs.bg', 'نموذج شهادة', 'model');
   assetRoutes('/d/library', 'dlib', 'refs.lib', 'مورد', 'lib');
+  /* أرشفة (لا حذف) نماذج قسم معيّن وتصاميمها: تختفي من القسم وتبقى محفوظة وقابلة للاسترجاع، وتبقى الشهادات الصادرة سليمة */
+  R('post', '/d/backgrounds/archive', 'manage', async (q, r) => {
+    const b = q.body || {}; if (b.confirm !== true) return bad(r, 'يلزم تأكيد العملية');
+    const f = { archived: { $ne: true } };
+    if (Array.isArray(b.ids) && b.ids.length) f._id = { $in: b.ids.map(String).slice(0, 500) }; else if (KINDS.includes(b.kind)) f.kind = b.kind; else return bad(r, 'حدّد النوع أو النماذج المطلوب أرشفتها');
+    const bgs = await C('dbg').find(f).toArray(), ids = bgs.map(x => x._id), now = new Date();
+    if (ids.length) { await C('dbg').updateMany({ _id: { $in: ids } }, { $set: { archived: true, archivedAt: now } }); await C('ddes').updateMany({ bg: { $in: ids } }, { $set: { archived: true, archivedAt: now } }) }
+    const dn = ids.length ? await C('ddes').countDocuments({ bg: { $in: ids } }) : 0;
+    audit(q, 'archive', 'dbg', '', `أرشفة ${ids.length} نموذج و${dn} تصميم` + (b.kind ? ' (' + KIND_AR[b.kind] + ')' : '')); r.json({ models: ids.length, designs: dn });
+  });
+  R('post', '/d/backgrounds/:id/restore', 'manage', async (q, r) => {
+    const a = await C('dbg').findOne({ _id: q.params.id }); if (!a) return bad(r, 'النموذج غير موجود', 404);
+    await C('dbg').updateOne({ _id: a._id }, { $set: { archived: false }, $unset: { archivedAt: '' } }); await C('ddes').updateMany({ bg: a._id }, { $set: { archived: false }, $unset: { archivedAt: '' } });
+    audit(q, 'restore', 'dbg', a._id, 'استرجاع نموذج: ' + a.name); r.json({ ok: true });
+  });
 
-  /* ---------- الخطوط المرفوعة ---------- */
-  const pubFont = f => ({ id: f._id, family: f.family, weight: f.weight, style: f.style, ext: f.ext, blob: f.blob, size: f.size });
-  R('get', '/d/fonts', 'view', async (q, r) => r.json({ items: (await C('dfont').find({}).sort({ family: 1 }).toArray()).map(pubFont) }));
+  /* ---------- مكتبة الخطوط المركزية ---------- */
+  const fontLangs = f => f.ar && f.latin ? 'multi' : f.ar ? 'arabic' : f.latin ? 'french' : '';
+  const pubFont = (f, use) => ({ id: f._id, family: f.family, displayName: f.displayName || f.family, weight: f.weight, style: f.style, ext: f.ext, blob: f.blob, size: f.size, category: f.category || '', ar: !!f.ar, latin: !!f.latin, hash: (f.hash || '').slice(0, 12), createdAt: f.createdAt, ...(use ? { designs: use.designs || 0, issued: use.issued || 0 } : {}) });
+  R('get', '/d/fonts', 'view', async (q, r) => {
+    let items = await C('dfont').find({}).sort({ family: 1, weight: 1 }).toArray();
+    const qs = S(q.query.q, 60).toLowerCase(), cat = S(q.query.category, 20);
+    if (qs) items = items.filter(f => (f.family + ' ' + (f.displayName || '')).toLowerCase().includes(qs));
+    if (cat) items = items.filter(f => f.category === cat);
+    const ds = await C('ddes').find({}).toArray(), sn = await C('dsnap').find({}).toArray(), use = {};
+    for (const d of ds) for (const fam of (d.refs && d.refs.fonts) || []) (use[fam] = use[fam] || { designs: 0, issued: 0 }).designs++;
+    for (const x of sn) for (const fid of (x.refs && x.refs.fontIds) || []) { const f = items.find(i => i._id === fid); if (f) (use[f.family] = use[f.family] || { designs: 0, issued: 0 }).issued++ }
+    r.json({ items: items.map(f => pubFont(f, use[f.family])), categories: FONT_CATS });
+  });
   R('post', '/d/fonts', 'manage', async (q, r) => {
-    const b = q.body || {}, family = S(b.family, 60); if (!family || /["';{}\\]/.test(family)) return bad(r, 'اسم الخط غير صالح (بلا علامات اقتباس أو أقواس)');
-    const up = readUpload(b, 'font'), weight = oneOf(Number(b.weight), [100, 200, 300, 400, 500, 600, 700, 800, 900], 400), style = oneOf(b.style, ['normal', 'italic'], 'normal');
-    if (await C('dfont').findOne({ family, weight, style })) return bad(r, 'هذا الخط بنفس الوزن والنمط مرفوع مسبقًا', 409);
-    const blob = await putBlob(up.buf, up.mime), f = { _id: rid(), family, weight, style, ext: up.ext, blob, size: up.buf.length, createdAt: new Date() };
-    await C('dfont').insertOne(f); audit(q, 'create', 'dfont', f._id, `رفع خط: ${family} ${weight}`); r.json({ item: pubFont(f) });
+    const b = q.body || {}, up = readUpload(b, 'font'), info = up.info;
+    const family = S(b.family, 60) || info.family; if (!family || /["';{}\\]/.test(family)) return bad(r, 'اسم الخط غير صالح (بلا علامات اقتباس أو أقواس)');
+    const weight = b.weight === undefined || b.weight === '' ? info.weight : oneOf(Number(b.weight), [100, 200, 300, 400, 500, 600, 700, 800, 900], info.weight), style = b.style ? oneOf(b.style, ['normal', 'italic'], info.style) : info.style;
+    const hash = crypto.createHash('sha256').update(up.buf).digest('hex');
+    const same = await C('dfont').findOne({ hash }); if (same) return bad(r, `هذا الخط مرفوع مسبقًا بالمحتوى نفسه (${same.displayName || same.family} ${same.weight}). لا حاجة لرفعه مرة ثانية.`, 409, { code: 'DUP_FONT', existing: pubFont(same) });
+    if (await C('dfont').findOne({ family, weight, style })) return bad(r, 'يوجد خط بنفس العائلة والوزن والنمط. غيّر اسم العائلة أو الوزن.', 409, { code: 'DUP_FAMILY' });
+    const category = FONT_CATS.includes(b.category) ? b.category : fontLangs(info);
+    const blob = await putBlob(up.buf, up.mime), f = { _id: rid(), family, displayName: S(b.displayName, 80) || family, weight, style, ext: up.ext, blob, size: up.buf.length, hash, category, ar: info.ar, latin: info.latin, createdAt: new Date() };
+    await C('dfont').insertOne(f); audit(q, 'create', 'dfont', f._id, `رفع خط: ${family} ${weight}`); r.json({ item: pubFont(f), detected: { family: info.family, weight: info.weight, style: info.style, ar: info.ar, latin: info.latin } });
+  });
+  R('put', '/d/fonts/:id', 'manage', async (q, r) => {
+    const f = await C('dfont').findOne({ _id: q.params.id }); if (!f) return bad(r, 'الخط غير موجود', 404);
+    const b = q.body || {}, set = {};
+    if (b.displayName !== undefined) { set.displayName = S(b.displayName, 80); if (!set.displayName) return bad(r, 'اكتب اسم العرض') }
+    if (b.category !== undefined) { if (b.category && !FONT_CATS.includes(b.category)) return bad(r, 'تصنيف الخط غير صالح'); set.category = b.category || '' }
+    await C('dfont').updateOne({ _id: f._id }, { $set: set }); audit(q, 'update', 'dfont', f._id, 'تعديل خط: ' + f.family); r.json({ item: pubFont({ ...f, ...set }) });
   });
   R('delete', '/d/fonts/:id', 'manage', async (q, r) => {
     const f = await C('dfont').findOne({ _id: q.params.id }); if (!f) return bad(r, 'الخط غير موجود', 404);
-    const used = await designsUsing('refs.fonts', f.family);
-    if (used.length) return bad(r, `لا يمكن حذف الخط: مستعمل في ${used.length} قالب (${used.slice(0, 5).map(x => x.name).join('، ')}).`, 409, { used });
+    const used = await designsUsing('refs.fonts', f.family), arch = await snapsUsing('refs.fontIds', f._id);
+    if (used.length) return bad(r, `لا يمكن حذف الخط: مستعمل في ${used.length} تصميم (${used.slice(0, 5).map(x => x.name).join('، ')}).`, 409, { code: 'FONT_IN_DESIGNS', used });
+    if (arch.length) return bad(r, `لا يمكن حذف الخط: تعتمد عليه شهادات مؤرشفة (${arch.length} نسخة تصميم). حذفه كان سيفسد عرض الأرشيف.`, 409, { code: 'FONT_IN_ARCHIVE' });
     await C('dfont').deleteOne({ _id: f._id }); await delBlob(f.blob); audit(q, 'delete', 'dfont', f._id, 'حذف خط: ' + f.family); r.json({ ok: true });
   });
 
@@ -291,10 +367,11 @@ module.exports = function mountDesigner(ctx) {
     }
     return { bg: bgId, lib: [...lib], fonts: [...fonts], vars: [...vars] };
   }
-  const pubDesign = (d, full) => ({ id: d._id, name: d.name, cat: d.cat || '', bg: d.bg, rev: d.rev || 1, createdAt: d.createdAt, updatedAt: d.updatedAt, thumb: d.thumb || '', itemCount: (d.doc && d.doc.items || []).length, ...(full ? { doc: d.doc } : {}) });
+  const pubDesign = (d, full) => ({ id: d._id, name: d.name, cat: d.cat || '', kind: d.kind || '', archived: !!d.archived, bg: d.bg, rev: d.rev || 1, createdAt: d.createdAt, updatedAt: d.updatedAt, thumb: d.thumb || '', itemCount: (d.doc && d.doc.items || []).length, ...(full ? { doc: d.doc } : {}) });
 
   R('get', '/d/designs', 'view', async (q, r) => {
     const f = {}; if (q.query.cat) f.cat = String(q.query.cat); if (q.query.bg) f.bg = String(q.query.bg);
+    if (q.query.kind) f.kind = q.query.kind === 'none' ? '' : String(q.query.kind); const ar = q.query.archived; if (ar === '1') f.archived = true; else if (ar !== 'all') f.archived = { $ne: true };
     let items = await C('ddes').find(f).sort({ updatedAt: -1 }).toArray();
     const qs = S(q.query.q, 60).toLowerCase(); if (qs) items = items.filter(d => d.name.toLowerCase().includes(qs));
     r.json({ items: items.map(d => pubDesign(d)) });
@@ -304,7 +381,10 @@ module.exports = function mountDesigner(ctx) {
     const b = q.body || {}, name = S(b.name, 100); if (!name) return bad(r, 'اكتب اسم القالب');
     const bg = await C('dbg').findOne({ _id: String(b.bg || '') }); if (!bg) return bad(r, 'اختر نموذج الشهادة (الخلفية)');
     const cat = b.cat ? String(b.cat) : bg.cat; if (cat && !await C('dcat').findOne({ _id: cat, scope: 'model' })) return bad(r, 'التصنيف غير موجود');
-    const doc = cleanDoc(b.doc, bg), now = new Date(), d = { _id: rid(), name, cat, bg: bg._id, doc, refs: refsOf(doc, bg._id), rev: 1, thumb: thumbOk(b.thumb), createdAt: now, updatedAt: now };
+    if (bg.archived) return bad(r, 'هذا النموذج مؤرشف. استرجعه أولًا أو اختر نموذجًا آخر.');
+    const kind = KINDS.includes(b.kind) ? b.kind : (KINDS.includes(bg.kind) ? bg.kind : ''); if (!kind) return bad(r, 'حدّد نوع التصميم: شهادة مشاركة أو شهادة اتحادية');
+    if (bg.kind && kind !== bg.kind) return bad(r, 'نوع التصميم يجب أن يطابق نوع النموذج (' + KIND_AR[bg.kind] + ')');
+    const doc = cleanDoc(b.doc, bg), now = new Date(), d = { _id: rid(), name, cat, kind, archived: false, bg: bg._id, doc, refs: refsOf(doc, bg._id), rev: 1, thumb: thumbOk(b.thumb), createdAt: now, updatedAt: now };
     await C('ddes').insertOne(d); audit(q, 'create', 'ddes', d._id, 'إنشاء قالب تصميم: ' + name); r.json({ item: pubDesign(d, true) });
   });
   R('put', '/d/designs/:id', 'manage', async (q, r) => {
@@ -312,6 +392,12 @@ module.exports = function mountDesigner(ctx) {
     const b = q.body || {}; if (b.rev !== undefined && Number(b.rev) !== (d.rev || 1)) return bad(r, 'عُدِّل هذا القالب من نافذة أخرى بعد فتحك له. أعد فتحه لتفادي فقدان التعديلات.', 409, { code: 'STALE' });
     const set = { updatedAt: new Date(), rev: (d.rev || 1) + 1 };
     if (b.name !== undefined) { set.name = S(b.name, 100); if (!set.name) return bad(r, 'اكتب اسم القالب') }
+    if (b.kind !== undefined && b.kind !== d.kind) {
+      if (!KINDS.includes(b.kind)) return bad(r, 'نوع التصميم غير صالح');
+      const bg0 = await C('dbg').findOne({ _id: d.bg }); if (bg0 && bg0.kind && bg0.kind !== b.kind) return bad(r, 'نوع التصميم يجب أن يطابق نوع النموذج (' + KIND_AR[bg0.kind] + ')');
+      if (await C('promotions').countDocuments({ ['designs.' + d.kind]: d._id })) return bad(r, 'لا يمكن تغيير نوع تصميم معتمد في دفعات. ألغِ اعتماده أولًا.', 409);
+      set.kind = b.kind
+    }
     if (b.cat !== undefined) { const cat = b.cat ? String(b.cat) : ''; if (cat && !await C('dcat').findOne({ _id: cat, scope: 'model' })) return bad(r, 'التصنيف غير موجود'); set.cat = cat }
     if (b.doc !== undefined) { const bg = await C('dbg').findOne({ _id: d.bg }); set.doc = cleanDoc(b.doc, bg); set.refs = refsOf(set.doc, d.bg); set.thumb = thumbOk(b.thumb) || d.thumb || '' }
     await C('ddes').updateOne({ _id: d._id }, { $set: set }); audit(q, 'update', 'ddes', d._id, 'حفظ قالب: ' + (set.name || d.name)); r.json({ item: pubDesign({ ...d, ...set }, true) });
@@ -323,6 +409,8 @@ module.exports = function mountDesigner(ctx) {
   });
   R('delete', '/d/designs/:id', 'manage', async (q, r) => {
     const d = await C('ddes').findOne({ _id: q.params.id }); if (!d) return bad(r, 'القالب غير موجود', 404);
+    const ap = await C('promotions').find({ $or: [{ 'designs.participation': d._id }, { 'designs.federal': d._id }] }).toArray();
+    if (ap.length) return bad(r, `لا يمكن حذف تصميم معتمد في ${ap.length} دفعة (${ap.slice(0, 3).map(x => x.name).join('، ')}). غيّر التصميم المعتمد فيها أولًا. (الشهادات الصادرة محفوظة بنسخها الثابتة ولا تتأثر بالحذف.)`, 409, { code: 'DESIGN_APPROVED' });
     await C('ddes').deleteOne({ _id: d._id }); audit(q, 'delete', 'ddes', d._id, 'حذف قالب: ' + d.name); r.json({ ok: true });
   });
 
@@ -347,11 +435,129 @@ module.exports = function mountDesigner(ctx) {
   });
   R('delete', '/d/exports/:id', 'issue', async (q, r) => { const e = await C('dexp').findOne({ _id: q.params.id }); if (!e) return bad(r, 'السجل غير موجود', 404); await delBlob(e.file); await C('dexp').deleteOne({ _id: e._id }); r.json({ ok: true }) });
 
+  /* ======================================================================
+     النسخ الثابتة (snapshots) · اعتماد التصميم داخل الدفعة · إصدار الشهادات الفعلية
+     الشهادة الصادرة تحتفظ بنسخة ثابتة: وثيقة التصميم + النموذج + الصور + الخطوط (مثبَّتة بملفاتها) + القيم المطبوعة + بيانات الشخص والدفعة وقت الإصدار.
+     لا يتأثر الأرشيف بتعديل التصميم أو استبدال النموذج أو تعديل بيانات الشخص أو محاولة حذف خط/صورة.
+  ====================================================================== */
+  const isDup = e => e && e.code === 11000;
+  async function ensureSnap(d) {
+    const bg = await C('dbg').findOne({ _id: d.bg }); if (!bg) throw err('النموذج الفارغ المرتبط بالتصميم غير موجود', 409);
+    const libIds = (d.refs && d.refs.lib) || [], libs = libIds.length ? await C('dlib').find({ _id: { $in: libIds } }).toArray() : [];
+    if (libs.length !== libIds.length) throw err('بعض الصور المستعملة في التصميم محذوفة من المكتبة. عدّل التصميم أولًا.', 409);
+    const fam = [...new Set((d.refs && d.refs.fonts) || [])], fonts = fam.length ? await C('dfont').find({ family: { $in: fam } }).toArray() : [];
+    const blobs = [bg.blob, ...libs.map(x => x.blob), ...fonts.map(f => f.blob)];
+    const id = 's' + crypto.createHash('sha1').update([d._id, d.rev || 1, ...blobs].join('|')).digest('hex').slice(0, 24);
+    const have = await C('dsnap').findOne({ _id: id }); if (have) return have;
+    const snap = {
+      _id: id, designId: d._id, rev: d.rev || 1, name: d.name, kind: d.kind, doc: d.doc, vars: (d.refs && d.refs.vars) || [],
+      bg: { id: bg._id, name: bg.name, blob: bg.blob, mime: bg.mime, w: bg.w, h: bg.h },
+      lib: libs.map(a => ({ id: a._id, name: a.name, blob: a.blob, mime: a.mime, w: a.w, h: a.h })),
+      fonts: fonts.map(f => ({ id: f._id, family: f.family, displayName: f.displayName || f.family, weight: f.weight, style: f.style, ext: f.ext, blob: f.blob })),
+      externalFonts: fam.filter(x => !fonts.some(f => f.family === x)),
+      refs: { bg: bg._id, lib: libIds, fontIds: fonts.map(f => f._id) }, blobs, createdAt: new Date()
+    };
+    try { await C('dsnap').insertOne(snap) } catch (e) { if (!isDup(e)) throw e }
+    return await C('dsnap').findOne({ _id: id });
+  }
+  const pubSnap = x => ({ id: x._id, designId: x.designId, name: x.name, kind: x.kind, rev: x.rev, doc: x.doc, bg: x.bg, lib: x.lib, fonts: x.fonts, externalFonts: x.externalFonts || [] });
+  R('get', '/d/snaps/:id', 'view', async (q, r) => { const x = await C('dsnap').findOne({ _id: String(q.params.id) }); if (!x) return bad(r, 'النسخة الأرشيفية غير موجودة', 404); r.json({ snap: pubSnap(x) }) });
+
+  /* اعتماد تصميم لدفعة (واحد لكل نوع). يُمنع في الدفعة المقفلة ويجب أن يطابق نوع التصميم نوع الشهادة */
+  R('put', '/promotions/:id/designs', 'manage', async (q, r) => {
+    const promo = await C('promotions').findOne({ _id: q.params.id }); if (!promo) return bad(r, 'الدفعة غير موجودة', 404);
+    X.assertOpen(promo);
+    const b = q.body || {}; if (!KINDS.includes(b.kind)) return bad(r, 'حدّد نوع الشهادة');
+    if (!b.designId) { await C('promotions').updateOne({ _id: promo._id }, { $unset: { ['designs.' + b.kind]: '' } }); audit(q, 'design-unset', 'promotion', promo._id, `إلغاء اعتماد تصميم ${KIND_AR[b.kind]} من الدفعة ${promo.name}`); return r.json({ designs: { ...(promo.designs || {}), [b.kind]: undefined } }) }
+    const d = await C('ddes').findOne({ _id: String(b.designId) }); if (!d) return bad(r, 'التصميم غير موجود', 404);
+    if (d.kind !== b.kind) return bad(r, `نوع التصميم (${KIND_AR[d.kind] || 'غير محدد'}) لا يطابق نوع الشهادة المطلوبة (${KIND_AR[b.kind]}).`, 409, { code: 'KIND_MISMATCH' });
+    if (d.archived) return bad(r, 'هذا التصميم مؤرشف ولا يمكن اعتماده', 409);
+    await C('promotions').updateOne({ _id: promo._id }, { $set: { ['designs.' + b.kind]: d._id } });
+    audit(q, 'design-set', 'promotion', promo._id, `اعتماد تصميم «${d.name}» (${KIND_AR[b.kind]}) للدفعة ${promo.name}`);
+    r.json({ designs: { ...(promo.designs || {}), [b.kind]: d._id } });
+  });
+  /* معلومات التصميم المعتمد + الخطوط الخارجية غير المحفوظة في المكتبة (تحذير قبل الإصدار) */
+  R('get', '/promotions/:id/design-info', 'view', async (q, r) => {
+    const promo = await C('promotions').findOne({ _id: q.params.id }); if (!promo) return bad(r, 'الدفعة غير موجودة', 404);
+    const kind = q.query.kind; if (!KINDS.includes(kind)) return bad(r, 'حدّد نوع الشهادة');
+    const did = promo.designs && promo.designs[kind]; if (!did) return r.json({ design: null });
+    const d = await C('ddes').findOne({ _id: did }); if (!d) return r.json({ design: null, missing: true });
+    const fam = [...new Set((d.refs && d.refs.fonts) || [])], have = fam.length ? await C('dfont').find({ family: { $in: fam } }).toArray() : [];
+    r.json({ design: pubDesign(d, true), externalFonts: fam.filter(x => !have.some(f => f.family === x)) });
+  });
+
+  const KEY_OK = /^[\p{L}\p{N}_]{1,40}$/u;
+  const cleanValues = v => { const o = {}; if (!v || typeof v !== 'object') return o; for (const k of Object.keys(v).slice(0, 80)) if (KEY_OK.test(k)) o[k] = String(v[k] == null ? '' : v[k]).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').slice(0, 400); return o };
+  const personSnap = p => { const o = {}; for (const k of ['ar', 'en', 'dob', 'pob', 'dobEn', 'pobEn', 'notes']) if (p[k] !== undefined) o[k] = p[k]; if (p.extra) o.extra = p.extra; return o };
+  const promoSnap = p => ({ name: p.name, type: p.type || '', level: p.level || '', session: p.session || null, start: p.start || '', end: p.end || '', place: p.place || '' });
+
+  R('post', '/promotions/:id/issue-designed', 'issue', async (q, r) => {
+    const promo = await C('promotions').findOne({ _id: q.params.id }); if (!promo) return bad(r, 'الدفعة غير موجودة', 404);
+    X.assertOpen(promo);
+    const b = q.body || {}, kind = b.kind; if (!KINDS.includes(kind)) return bad(r, 'حدّد نوع الشهادة');
+    const did = promo.designs && promo.designs[kind]; if (!did) return bad(r, `لم يُعتمد تصميم ${KIND_AR[kind]} لهذه الدفعة. اعتمد تصميمًا أولًا.`, 409, { code: 'NO_DESIGN' });
+    const d = await C('ddes').findOne({ _id: did }); if (!d) return bad(r, 'التصميم المعتمد لم يعد موجودًا. اعتمد تصميمًا آخر.', 409, { code: 'NO_DESIGN' });
+    if (d.kind !== kind) return bad(r, 'نوع التصميم المعتمد لا يطابق نوع الشهادة', 409, { code: 'KIND_MISMATCH' });
+    const rows = Array.isArray(b.rows) ? b.rows.slice(0, 1000) : []; if (!rows.length) return bad(r, 'حدّد مشاركًا واحدًا على الأقل');
+    const ids = rows.map(x => String(x && x.personId)); if (new Set(ids).size !== ids.length) return bad(r, 'مشارك مكرر في الطلب');
+    const inP = new Set((await C('participations').find({ promotionId: promo._id, personId: { $in: ids } }).toArray()).map(x => x.personId)), notIn = ids.filter(i => !inP.has(i));
+    if (notIn.length) return bad(r, 'بعض الأشخاص ليسوا مشاركين في هذه الدفعة', 400, { code: 'NOT_PARTICIPANT', ids: notIn });
+    const pm = new Map((await C('persons').find({ _id: { $in: ids } }).toArray()).map(p => [p._id, p]));
+    const ex = await C('certs').find({ kind, promotionId: promo._id, personId: { $in: ids }, status: 'issued' }).toArray();
+    if (ex.length) return bad(r, 'توجد شهادات صادرة مسبقًا لبعض الأشخاص في هذه الدفعة', 409, { code: 'PERSON_DUP', duplicates: ex.map(c => ({ certId: c._id, personId: c.personId, name: c.name, number: c.number || '' })) });
+    let numbers = null, na = null;
+    if (kind === 'federal' || b.numbering) {
+      na = X.numArgs({ date: b.numbering && b.numbering.date, start: b.numbering && b.numbering.start, count: rows.length }); if (na.error) return bad(r, kind === 'federal' ? na.error + ' (الترقيم مطلوب للشهادة الاتحادية)' : na.error);
+      const ck = await X.numCheck(kind, na.date, na.start, na.count); if (ck.conflicts.length) return bad(r, 'أرقام مستعملة مسبقًا: ' + ck.conflicts.slice(0, 5).map(c => c.number).join('، '), 409, { code: 'NUM_CONFLICT', conflicts: ck.conflicts });
+      numbers = ck.numbers;
+      for (let i = 0; i < rows.length; i++) if (String(rows[i].number || '') !== numbers[i]) return bad(r, 'رقم الشهادة المطبوع لا يطابق الترقيم المحسوب. أعد المعاينة.', 409, { code: 'NUM_MISMATCH' });
+    }
+    const snap = await ensureSnap(d), batch = rid(), now = new Date(), today = now.toISOString().slice(0, 10), docs = [];
+    rows.forEach((row, i) => {
+      const p = pm.get(ids[i]), values = cleanValues(row.values);
+      docs.push({ _id: rid(), kind, engine: 'design', personId: p._id, promotionId: promo._id, promotionName: promo.name, templateId: '', designId: d._id, designName: d.name, snapId: snap._id, number: numbers ? numbers[i] : '', seq: na ? na.start + i : null, issueDate: na ? na.date : (X.isIso(S(b.issueDate, 10)) ? b.issueDate : today), name: p.ar || p.en || '', nameKey: X.ak((p.ar || '') + ' ' + (p.en || '')), data: {}, values, person: personSnap(p), promo: promoSnap(promo), version: 1, status: 'issued', current: true, issuedAt: now, issuedBy: q.user && q.user.u, batch, hasPdf: false, history: [{ at: now, by: q.user && q.user.u, action: 'issue' }] });
+    });
+    if (numbers) {
+      try { await C('numbers').insertMany(docs.map(x => ({ _id: kind + ':' + x.number, certId: x._id, personId: x.personId, name: x.name, batch, at: now })), { ordered: true }) }
+      catch (e) { await C('numbers').deleteMany({ batch }); if (isDup(e)) return bad(r, 'تعارض في أرقام الشهادات، أعد المعاينة', 409, { code: 'NUM_CONFLICT' }); throw e }
+    }
+    try { await C('certs').insertMany(docs) } catch (e) { if (numbers) await C('numbers').deleteMany({ batch }); throw e }
+    if (numbers && kind === 'federal') { const last = docs[docs.length - 1]; await C('settings').updateOne({ _id: 'numbering' }, { $set: { v: { date: na.date, seq: last.seq, number: last.number, at: now } } }, { upsert: true }) }
+    audit(q, 'issue', 'cert', batch, `إصدار ${docs.length} ${KIND_AR[kind]} من الدفعة ${promo.name} بالتصميم «${d.name}»` + (numbers ? ` (${numbers[0]} → ${numbers[numbers.length - 1]})` : ''));
+    r.json({ items: docs.map(x => X.pubCert(x)), snapId: snap._id, externalFonts: snap.externalFonts || [] });
+  });
+
+  /* تصحيح بيانات شهادة صادرة = إصدار نسخة جديدة مع حفظ القديمة وسجل التعديل */
+  R('post', '/certs/:id/reissue-designed', 'issue', async (q, r) => {
+    const old = await C('certs').findOne({ _id: q.params.id }); if (!old) return bad(r, 'الشهادة غير موجودة', 404);
+    if (old.engine !== 'design') return bad(r, 'هذه شهادة بالنظام القديم', 409);
+    await X.openPromoOf(old);
+    if (old.status !== 'issued' || !old.current) return bad(r, 'يمكن إعادة إصدار النسخة السارية فقط', 409);
+    const b = q.body || {}, values = cleanValues(b.values); if (!Object.keys(values).length) return bad(r, 'لم تصل القيم المطبوعة');
+    const p = await C('persons').findOne({ _id: old.personId }), promo = await C('promotions').findOne({ _id: old.promotionId });
+    const did = promo && promo.designs && promo.designs[old.kind], d = did ? await C('ddes').findOne({ _id: did }) : null;
+    const snap = d && d.kind === old.kind ? await ensureSnap(d) : await C('dsnap').findOne({ _id: old.snapId });
+    const now = new Date(), nd = { ...old, _id: rid(), values, person: p ? personSnap(p) : old.person, promo: promo ? promoSnap(promo) : old.promo, snapId: snap._id, designId: snap.designId, designName: snap.name, name: (p && (p.ar || p.en)) || old.name, version: (old.version || 1) + 1, status: 'issued', current: true, issuedAt: now, issuedBy: q.user && q.user.u, hasPdf: false, prevId: old._id, history: [...(old.history || []), { at: now, by: q.user && q.user.u, action: 'reissue', note: S(b.note, 200) }] };
+    await C('certs').insertOne(nd); await C('certs').updateOne({ _id: old._id }, { $set: { status: 'superseded', current: false, supersededBy: nd._id } });
+    if (old.number) await C('numbers').updateOne({ _id: old.kind + ':' + old.number }, { $set: { certId: nd._id, name: nd.name } });
+    audit(q, 'reissue', 'cert', nd._id, `إعادة إصدار شهادة ${old.number || ''} — ${nd.name} (نسخة ${nd.version})`, { prev: old._id, before: old.values, after: values });
+    r.json({ cert: X.pubCert(nd) });
+  });
+
   async function init() {
     const ix = async (n, k, o) => { try { await C(n).createIndex(k, o) } catch (e) { console.error('tc index', n, e.message) } };
     await ix('dblob', { blob: 1 }); await ix('ddes', { bg: 1 }); await ix('ddes', { 'refs.lib': 1 }); await ix('ddes', { 'refs.vars': 1 }); await ix('dvar', { key: 1 }, { unique: true });
     await ix('dexp', { at: -1 }); await ix('dbg', { cat: 1 }); await ix('dlib', { cat: 1 });
+    await ix('dsnap', { blobs: 1 }); await ix('dsnap', { 'refs.fontIds': 1 }); await ix('dsnap', { 'refs.lib': 1 }); await ix('dsnap', { 'refs.bg': 1 }); await ix('dfont', { hash: 1 });
     await ensureCats(); await ensureVars();
+    /* ترحيلات آمنة (لا تحذف شيئًا): نوع النماذج من تصنيفها، ونوع التصاميم من نموذجها، وبصمة الخطوط القديمة */
+    const cats = await C('dcat').find({ scope: 'model' }).toArray();
+    for (const c of cats) { const k = kindFromCat(c.name); if (k) await C('dbg').updateMany({ cat: c._id, kind: { $exists: false } }, { $set: { kind: k } }) }
+    await C('dbg').updateMany({ kind: { $exists: false } }, { $set: { kind: '' } });
+    for (const d of await C('ddes').find({ kind: { $exists: false } }).toArray()) { const bg = await C('dbg').findOne({ _id: d.bg }); await C('ddes').updateOne({ _id: d._id }, { $set: { kind: (bg && bg.kind) || '' } }) }
+    for (const f of await C('dfont').find({ hash: { $exists: false } }).toArray()) {
+      try { const bl = await getBlob(f.blob); if (!bl) continue; const upd = { hash: crypto.createHash('sha256').update(bl.buf).digest('hex') }; try { const i = parseFont(bl.buf); upd.ar = i.ar; upd.latin = i.latin; upd.category = fontLangs(i) } catch (e) { } await C('dfont').updateOne({ _id: f._id }, { $set: upd }) } catch (e) { console.error('font backfill', e.message) }
+    }
   }
   return { init };
 };

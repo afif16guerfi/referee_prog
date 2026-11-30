@@ -12,30 +12,34 @@
 
   /* ---------------- تصميم الشهادات: نقطة الدخول إلى المحرر ---------------- */
   SV.dsn = async () => {
-    const [bgs, ds] = await Promise.all([need.bgs(true), need.designs(true)]);
-    put(`<p class="tcnote">اختر <b>نموذجًا فارغًا</b> وابدأ تصميمًا جديدًا فوقه، أو افتح أحد قوالبك المحفوظة لتعديله. النموذج يبقى كما هو دون أي تغيير.</p>
-      <h3>ابدأ تصميمًا جديدًا</h3><div class="tcgal tdgal">${bgs.map(b => `<div class="tcgi tdcard"><div class="tdth"><img src="${b.thumb}" alt="${h(b.name)}"></div><b>${h(b.name)}</b><small>${h(catName(b.cat))} · ${b.w}×${b.h}</small><div class="ac">${B('تصميم جديد', 'a-new', 'pr', `data-id="${b.id}"`)}</div></div>`).join('') || '<div class="em" style="grid-column:1/-1">ارفع نموذجًا أولًا من «نماذج الشهادات».</div>'}</div>
-      <h3 style="margin-top:18px">قوالبك المحفوظة</h3>${designGrid(ds.slice(0, 12), false)}${ds.length > 12 ? `<p class="tcnote">${B('عرض كل القوالب', 'goto-tpls')}</p>` : ''}`);
+    const [bgs, ds] = await Promise.all([need.bgs(true), need.designs(true)]); const K = S.dsnKind, KA = TD.KIND_AR;
+    const cnt = k => `${bgs.filter(b => b.kind === k && !b.archived).length} نموذج · ${ds.filter(d => d.kind === k && !d.archived).length} تصميم`;
+    const models = K ? bgs.filter(b => b.kind === K && !b.archived) : [], mine = K ? ds.filter(d => d.kind === K && !d.archived) : [];
+    put(`<p class="tcnote">١) اختر <b>نوع التصميم</b> (إلزامي) — يُحفظ التصميم ضمن تصاميم هذا النوع ويُعتمد لاحقًا داخل الدفعات من النوع نفسه.</p>
+      <div class="tdkinds">${['participation', 'federal'].map(k => `<button type="button" class="tdkind ${K === k ? 'on' : ''}" data-td="dsn-kind" data-k="${k}"><b>${KA[k]}</b><small>${cnt(k)}</small></button>`).join('')}</div>
+      ${K ? `<h3>٢) اختر نموذجًا فارغًا من نماذج ${KA[K]}</h3><div class="tcgal tdgal">${models.map(b => `<div class="tcgi tdcard"><div class="tdth"><img src="${b.thumb}" alt="${h(b.name)}"></div><b>${h(b.name)}</b><small>${h(catName(b.cat))} · ${b.w}×${b.h}</small><div class="ac">${B('تصميم جديد', 'a-new', 'pr', `data-id="${b.id}"`)}</div></div>`).join('') || `<div class="em" style="grid-column:1/-1">لا توجد نماذج ${KA[K]} بعد. ارفع نموذجًا من قسم «${K === 'federal' ? 'شهادات الاتحادية' : 'شهادات المشاركة'}».</div>`}</div>
+      <h3 style="margin-top:18px">تصاميمك المحفوظة (${KA[K]})</h3>${designGrid(mine.slice(0, 12), false)}${mine.length > 12 ? `<p class="tcnote">${B('عرض كل التصاميم', 'goto-tpls')}</p>` : ''}` : '<div class="em">اختر نوع التصميم لعرض النماذج المتاحة.</div>'}`);
   };
+  act['dsn-kind'] = b => { S.dsnKind = b.dataset.k; SV.dsn() };
   act['goto-tpls'] = () => TD.setSub('tpls');
 
   function designGrid(list, full) {
-    if (!list.length) return '<div class="em">لا توجد قوالب بعد.</div>';
-    return `<div class="tcgal tdgal">${list.map(d => `<div class="tcgi tdcard"><div class="tdth">${d.thumb ? `<img src="${d.thumb}" alt="">` : '<i>لا معاينة</i>'}</div><b>${h(d.name)}</b><small>${h(catName(d.cat))} · ${d.itemCount} عنصر · عُدِّل ${dt(d.updatedAt)}</small>
-      <div class="ac">${B('فتح في المحرر', 'dz-open', 'pr', `data-id="${d.id}"`)}${full ? B('معاينة', 'dz-prev', '', `data-id="${d.id}"`) + B('إنتاج', 'dz-prod', '', `data-id="${d.id}"`) + B('تعديل البيانات', 'dz-meta', '', `data-id="${d.id}"`) + B('نسخ', 'dz-dup', '', `data-id="${d.id}"`) + B('حذف', 'dz-del', 'dg', `data-id="${d.id}"`) : ''}</div></div>`).join('')}</div>`;
+    if (!list.length) return '<div class="em">لا توجد تصاميم بعد.</div>';
+    return `<div class="tcgal tdgal">${list.map(d => `<div class="tcgi tdcard"><div class="tdth">${d.thumb ? `<img src="${d.thumb}" alt="">` : '<i>لا معاينة</i>'}</div><b>${h(d.name)}</b><small>${TD.kindBadge(d.kind)}${d.archived ? ' <span class="tcb">مؤرشف</span>' : ''}</small><small>${h(catName(d.cat))} · ${d.itemCount} عنصر · عُدِّل ${dt(d.updatedAt)}</small>
+      <div class="ac">${d.archived ? '' : B('فتح في المحرر', 'dz-open', 'pr', `data-id="${d.id}"`)}${full ? B('معاينة', 'dz-prev', '', `data-id="${d.id}"`) + B('تعديل البيانات', 'dz-meta', '', `data-id="${d.id}"`) + B('نسخ', 'dz-dup', '', `data-id="${d.id}"`) + B('حذف', 'dz-del', 'dg', `data-id="${d.id}"`) : ''}</div></div>`).join('')}</div>`;
   }
 
   /* ---------------- قوالب الشهادات ---------------- */
   SV.tpls = async () => {
     const [ds] = await Promise.all([need.designs(true), need.bgs()]); const q = S.q.toLowerCase();
-    const list = ds.filter(d => (!S.cat || d.cat === S.cat) && (!q || d.name.toLowerCase().includes(q)));
+    const K = S.kind, list = ds.filter(d => !d.archived && (!K || d.kind === K) && (!S.cat || d.cat === S.cat) && (!q || d.name.toLowerCase().includes(q))), loose = ds.filter(d => !d.kind && !d.archived);
     put(`<div class="bar noprint"><label>التصنيف${catSel('f_cat', S.cat, true).replace('<select', '<select data-tdc="f-cat"')}</label><label style="flex:1">بحث<input id="f_q" value="${h(S.q)}" data-tdi="f-q" placeholder="اسم القالب"></label></div>
-      <p class="tcnote">${ds.length} قالب محفوظ بشكل دائم في قاعدة البيانات. يمكنك إنشاء عدة قوالب على النموذج نفسه من «تصميم الشهادات».</p>${designGrid(list, true)}`);
+      <p class="tcnote">${list.length} تصميم${K ? ' ' + TD.KIND_AR[K] : ''} محفوظ بشكل دائم. لإنشاء تصميم جديد استعمل «تصميم الشهادات». اعتماد التصميم وإصدار الشهادات يتمان من داخل الدفعة.</p>${loose.length && !K ? `<div class="tcwarn">⚠ ${loose.length} تصميم بلا نوع: حدّد نوعه من «تعديل البيانات».</div>` : ''}${designGrid(list, true)}`);
   };
   const dOf = id => (S.designs || []).find(x => x.id === id);
   act['dz-meta'] = b => {
     const d = dOf(b.dataset.id);
-    TC.modal({ title: 'بيانات القالب', html: `<div class="g2">${fld('الاسم', `<input id="dm_n" value="${h(d.name)}">`)}${fld('التصنيف (نوع الشهادة)', catSel('dm_c', d.cat))}</div>`, buttons: [{ t: 'حفظ', cls: 'pr', fn: async () => { try { await TC.api('PUT', '/d/designs/' + d.id, { name: $('#dm_n').value, cat: $('#dm_c').value }); S.designs = null; TC.toast('تم الحفظ'); TD.rerender() } catch (e) { err(e); return false } } }, { t: 'إلغاء' }] });
+    TC.modal({ title: 'بيانات القالب', html: `<div class="g2">${fld('الاسم', `<input id="dm_n" value="${h(d.name)}">`)}${fld('نوع التصميم *', sel('dm_k', [['', '— اختر —'], ['participation', 'شهادة المشاركة'], ['federal', 'شهادة الاتحادية']], d.kind || ''))}${fld('التصنيف', catSel('dm_c', d.cat))}</div>`, buttons: [{ t: 'حفظ', cls: 'pr', fn: async () => { if (!$('#dm_k').value) { TC.toast('حدّد نوع التصميم'); return false } try { await TC.api('PUT', '/d/designs/' + d.id, { name: $('#dm_n').value, cat: $('#dm_c').value, kind: $('#dm_k').value }); S.designs = null; TC.toast('تم الحفظ'); TD.rerender() } catch (e) { err(e); return false } } }, { t: 'إلغاء' }] });
   };
   act['dz-dup'] = b => {
     const d = dOf(b.dataset.id);

@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const TD = window.TD, TC = window.TC, h = TC.esc, $ = TC.$, $$ = TC.$$, err = TC.err;
-  const S = TD.S = { sub: 'models', cats: { model: [], lib: [] }, bgs: null, lib: null, vars: null, designs: null, fonts: null, q: '', cat: '', libTab: 'img', pr: { designId: '', promoId: '', refPromo: '', ids: new Set(), date: '', q: '', fmt: 'pdf', mode: 'zip', quality: 'high', start: 1, pad: 3, prefix: '', datePrefix: true } };
+  const S = TD.S = { sub: 'models', kind: '', subs: null, showArch: false, dsnKind: '', fq: '', fcat: '', cats: { model: [], lib: [] }, bgs: null, lib: null, vars: null, designs: null, fonts: null, q: '', cat: '', libTab: 'img', pr: { designId: '', promoId: '', refPromo: '', ids: new Set(), date: '', q: '', fmt: 'pdf', mode: 'zip', quality: 'high', start: 1, pad: 3, prefix: '', datePrefix: true } };
   const act = TD.act = {}, chg = TD.chg = {};
   document.addEventListener('click', e => { const b = e.target.closest('[data-td]'); if (b && act[b.dataset.td]) { if (b.tagName === 'A') e.preventDefault(); act[b.dataset.td](b, e) } });
   document.addEventListener('change', e => { const b = e.target.closest('[data-tdc]'); if (b && chg[b.dataset.tdc]) chg[b.dataset.tdc](b, e) });
@@ -21,28 +21,41 @@
   /* ---------- التحميل ---------- */
   const need = {
     cats: async f => { if (f || !S.catsLoaded) { const r = (await TC.api('GET', '/d/categories')).items; S.cats = { model: r.filter(c => c.scope === 'model'), lib: r.filter(c => c.scope === 'lib') }; S.catsLoaded = true } return S.cats },
-    bgs: async f => { if (f || !S.bgs) S.bgs = (await TC.api('GET', '/d/backgrounds')).items; return S.bgs },
+    bgs: async f => { if (f || !S.bgs) S.bgs = (await TC.api('GET', '/d/backgrounds?archived=all')).items; return S.bgs },
     lib: async f => { if (f || !S.lib) S.lib = (await TC.api('GET', '/d/library')).items; return S.lib },
     vars: async f => { if (f || !S.vars) S.vars = (await TC.api('GET', '/d/variables')).items; return S.vars },
-    designs: async f => { if (f || !S.designs) S.designs = (await TC.api('GET', '/d/designs')).items; return S.designs },
+    designs: async f => { if (f || !S.designs) S.designs = (await TC.api('GET', '/d/designs?archived=all')).items; return S.designs },
     fonts: async f => { if (f || !S.fonts) { S.fonts = (await TC.api('GET', '/d/fonts')).items; await TD.fonts.loadUploaded(S.fonts) } return S.fonts }
   };
   TD.need = need;
   TC.extraFields = async () => (await need.vars()).filter(v => v.src.type === 'person' && v.src.field.startsWith('extra.')).map(v => ({ key: v.src.field.slice(6), label: v.label }));
   TD.libMap = () => new Map((S.lib || []).map(x => [x.id, x]));
+  const KIND_AR = TD.KIND_AR = { participation: 'شهادة المشاركة', federal: 'شهادة الاتحادية' };
+  const kindBadge = k => k ? `<span class="tcb ${k === 'federal' ? 'ok' : ''}">${KIND_AR[k]}</span>` : '<span class="tcb bad">بلا نوع</span>';
+  TD.kindBadge = kindBadge;
   const catName = (scope, id) => (S.cats[scope].find(c => c.id === id) || {}).name || '—';
 
   /* ---------- الهيكل ---------- */
-  const SUBS = [['models', 'نماذج الشهادات'], ['lib', 'مكتبة الموارد'], ['vars', 'إدارة المتغيرات'], ['dsn', 'تصميم الشهادات'], ['tpls', 'قوالب الشهادات'], ['prod', 'إنتاج الشهادات'], ['exp', 'سجل التصدير']];
+  const SUBS = [['models', 'نماذج الشهادات'], ['tpls', 'التصاميم'], ['dsn', 'تصميم جديد'], ['lib', 'الصور والأختام'], ['vars', 'المتغيرات']];
   const SV = TD.SV = {};
   TC.V.dz = async () => {
     TD.fonts.init(); await need.cats(); need.fonts().catch(() => {});
-    TC.setV(`<div class="tdsub noprint" role="tablist">${SUBS.map(([k, t]) => `<button type="button" role="tab" class="${S.sub === k ? 'on' : ''}" data-td="sub" data-k="${k}">${t}</button>`).join('')}</div><div id="tdv"><div class="em tcload">جارٍ التحميل…</div></div>`);
+    TC.setV(`<div class="tdsub noprint" role="tablist" ${(S.subs || SUBS).length < 2 ? 'style="display:none"' : ''}>${(S.subs || SUBS).map(([k, t]) => `<button type="button" role="tab" class="${S.sub === k ? 'on' : ''}" data-td="sub" data-k="${k}">${t}</button>`).join('')}</div><div id="tdv"><div class="em tcload">جارٍ التحميل…</div></div>`);
     try { await SV[S.sub]() } catch (e) { $('#tdv').innerHTML = `<div class="em bad">⛔ ${h(e.message)}</div>`; if (e.status !== 401) console.error(e) }
   };
-  act.sub = b => { S.sub = b.dataset.k; S.q = ''; S.cat = ''; TC.V.dz() };
-  TD.rerender = () => TC.V.dz();
-  TD.setSub = k => { S.sub = k; TC.S.view = 'dz'; if (document.getElementById('tcx')) TCX.render() };
+  /* الأقسام العليا المبنية على المصمم: كل قسم يعرض ما يخصّه فقط */
+  const sect = (key, kind, subs, sub0) => async () => { S.kind = kind; S.subs = subs; if (S.sect !== key || !subs.some(x => x[0] === S.sub)) { S.sect = key; S.sub = sub0; S.q = ''; S.cat = ''; S.showArch = false } return TC.V.dz() };
+  TC.V.fed = sect('fed', 'federal', [['models', 'نماذج شهادات الاتحادية'], ['tpls', 'تصاميم شهادات الاتحادية']], 'models');
+  TC.V.part = sect('part', 'participation', [['models', 'نماذج شهادات المشاركة'], ['tpls', 'تصاميم شهادات المشاركة']], 'models');
+  TC.V.dsn = sect('dsn', '', [['dsn', 'تصميم جديد'], ['tpls', 'كل التصاميم'], ['lib', 'الصور والأختام والتوقيعات'], ['vars', 'المتغيرات']], 'dsn');
+  TC.V.fonts = async () => {
+    TD.fonts.init(); await need.cats().catch(() => {}); await need.fonts(true).catch(() => {});
+    TC.setV('<div id="tdv"><div class="em tcload">جارٍ التحميل…</div></div>');
+    try { await SV.fonts() } catch (e) { TC.setV(`<div class="em bad">⛔ ${h(e.message)}</div>`) }
+  };
+  act.sub = b => { S.sub = b.dataset.k; S.q = ''; S.cat = ''; S.showArch = false; TC.V.dz() };
+  TD.rerender = () => (TC.V[TC.S.view] || TC.V.dz)();
+  TD.setSub = k => { S.sub = (k === 'prod' || k === 'exp') ? 'tpls' : k; if (!['fed', 'part', 'dsn'].includes(TC.S.view)) TC.S.view = 'dsn'; if (document.getElementById('tcx')) TCX.render() };
   const put = html => { const v = $('#tdv'); if (v) v.innerHTML = html };
 
   /* ---------- أدوات صور ---------- */
@@ -100,8 +113,8 @@
   function assetCard(a, scope, used) {
     const lib = scope === 'lib';
     return `<div class="tcgi tdcard" data-id="${a.id}"><div class="tdth ${lib ? 'chk' : ''}">${a.thumb ? `<img src="${a.thumb}" alt="${h(a.name)}" loading="lazy">` : '<i>لا معاينة</i>'}</div>
-      <b>${h(a.name)}</b><small>${h(catName(lib ? 'lib' : 'model', a.cat))} · ${a.w}×${a.h} · ${TC.fmtBytes(a.size)}${a.source && a.source.type === 'pdf' ? ` · PDF ص${a.source.page}` : ''}</small><small>${used ? `مرتبط بـ ${used} قالب` : 'غير مستعمل'}</small>
-      <div class="ac">${B('معاينة', 'a-view', '', `data-id="${a.id}" data-s="${scope}"`)}${B('تعديل', 'a-edit', '', `data-id="${a.id}" data-s="${scope}"`)}${B('استبدال', 'a-repl', '', `data-id="${a.id}" data-s="${scope}"`)}${scope === 'model' ? B('تصميم جديد', 'a-new', 'pr', `data-id="${a.id}"`) : ''}${B('حذف', 'a-del', 'dg', `data-id="${a.id}" data-s="${scope}"`)}</div></div>`;
+      <b>${h(a.name)}</b>${lib ? '' : `<small>${kindBadge(a.kind)}${a.archived ? ' <span class="tcb">مؤرشف</span>' : ''}</small>`}<small>${h(catName(lib ? 'lib' : 'model', a.cat))} · ${a.w}×${a.h} · ${TC.fmtBytes(a.size)}${a.source && a.source.type === 'pdf' ? ` · PDF ص${a.source.page}` : ''}</small><small>${used ? `مرتبط بـ ${used} قالب` : 'غير مستعمل'}</small>
+      <div class="ac">${B('معاينة', 'a-view', '', `data-id="${a.id}" data-s="${scope}"`)}${a.archived ? B('استرجاع', 'a-rest', 'pr', `data-id="${a.id}"`) : B('تعديل', 'a-edit', '', `data-id="${a.id}" data-s="${scope}"`)}${a.archived ? '' : B('استبدال', 'a-repl', '', `data-id="${a.id}" data-s="${scope}"`)}${scope === 'model' && !a.archived ? (a.kind ? B('تصميم جديد', 'a-new', 'pr', `data-id="${a.id}"`) : B('تحديد النوع', 'a-kind', 'pr', `data-id="${a.id}"`)) : ''}${scope === 'model' && !a.archived ? B('أرشفة', 'a-arch', '', `data-id="${a.id}"`) : ''}${B('حذف', 'a-del', 'dg', `data-id="${a.id}" data-s="${scope}"`)}</div></div>`;
   }
   const useCount = async (field) => { const d = await need.designs(); const m = {}; for (const x of d) { /* العدّ من القائمة المختصرة غير ممكن للمكتبة: نقرأ الخرائط عند الطلب */ } return m };
   void useCount;
@@ -120,11 +133,27 @@
   /* ---------- نماذج الشهادات ---------- */
   SV.models = async () => {
     const [bgs, , u] = await Promise.all([need.bgs(true), need.cats(), usage()]);
-    const q = S.q.toLowerCase(), list = bgs.filter(b => (!S.cat || b.cat === S.cat) && (!q || b.name.toLowerCase().includes(q)));
-    put(`<div class="bar noprint">${B('+ رفع نموذج جديد (PDF / صورة)', 'm-up', 'pr')}${B('إدارة التصنيفات', 'cats-model')}<label>التصنيف${catSelect('model', S.cat, 'f_cat', true, 'data-tdc="f-cat"')}</label><label style="flex:1">بحث<input id="f_q" value="${h(S.q)}" data-tdi="f-q" placeholder="اسم النموذج…"></label></div>
-      <p class="tcnote">النماذج تُحفظ <b>كما هي دون أي تعديل</b> وتُستعمل خلفية ثابتة؛ كل النصوص والشعارات تُضاف فوقها من المحرر. ارفع PDF أو PNG أو JPG أو WEBP (حتى 10MB للصورة).</p>
-      <div class="tcgal tdgal">${list.map(b => assetCard(b, 'model', u.bg[b.id])).join('') || `<div class="em" style="grid-column:1/-1">${bgs.length ? 'لا نتائج مطابقة' : 'لم تُرفع نماذج بعد. اضغط «رفع نموذج جديد» وابدأ بنموذجك الأول.'}</div>`}</div>`);
+    const K = S.kind, arch = !!S.showArch, q = S.q.toLowerCase(), nArch = bgs.filter(b => b.archived && (!K || b.kind === K)).length;
+    const list = bgs.filter(b => (!K || b.kind === K) && !!b.archived === arch && (!S.cat || b.cat === S.cat) && (!q || b.name.toLowerCase().includes(q)));
+    const loose = K && !arch ? bgs.filter(b => !b.kind && !b.archived) : [];
+    put(`<div class="bar noprint">${arch ? '' : B('+ رفع نموذج جديد (PDF / صورة)', 'm-up', 'pr')}${B('إدارة التصنيفات', 'cats-model')}${arch ? B('← النماذج الحالية', 'm-arch-toggle', 'pr') : B(`النماذج المؤرشفة (${nArch})`, 'm-arch-toggle')}${K === 'federal' && !arch ? B('أرشفة كل نماذج هذا القسم', 'm-arch-all', 'dg') : ''}<label>التصنيف${catSelect('model', S.cat, 'f_cat', true, 'data-tdc="f-cat"')}</label><label style="flex:1">بحث<input id="f_q" value="${h(S.q)}" data-tdi="f-q" placeholder="اسم النموذج…"></label></div>
+      <p class="tcnote">${arch ? 'النماذج المؤرشفة محفوظة ولا تظهر في التصميم الجديد، وتبقى الشهادات الصادرة منها سليمة. يمكنك استرجاع أي نموذج.' : `النماذج تُحفظ <b>كما هي دون أي تعديل</b> وتُستعمل خلفية ثابتة؛ كل النصوص والشعارات تُضاف فوقها من المحرر. ${K ? `هذا القسم مخصص لنماذج <b>${KIND_AR[K]}</b> وتصاميمها فقط، ولا تُصدر منه شهادات أشخاص: الإصدار يتم داخل الدفعة.` : ''} ارفع PDF أو PNG أو JPG أو WEBP (حتى 10MB للصورة).`}</p>
+      ${loose.length ? `<div class="tcwarn"><b>⚠ ${loose.length} نموذج بلا نوع</b> (رُفعت قبل إضافة الأنواع). حدّد نوع كل نموذج منها حتى يظهر في قسمه: ${loose.map(b => `${h(b.name)} ${B('تحديد النوع', 'a-kind', '', `data-id="${b.id}"`)}`).join(' · ')}</div>` : ''}
+      <div class="tcgal tdgal">${list.map(b => assetCard(b, 'model', u.bg[b.id])).join('') || `<div class="em" style="grid-column:1/-1">${bgs.length ? 'لا نماذج هنا' : 'لم تُرفع نماذج بعد. اضغط «رفع نموذج جديد» وابدأ بنموذجك الأول.'}</div>`}</div>`);
     hydrate();
+  };
+  act['m-arch-toggle'] = () => { S.showArch = !S.showArch; TD.rerender() };
+  act['m-arch-all'] = async () => {
+    const bgs = await need.bgs(true), ds = await need.designs(true), m = bgs.filter(b => b.kind === 'federal' && !b.archived), dn = ds.filter(d => m.some(b => b.id === d.bg)).length;
+    if (!m.length) return TC.toast('لا توجد نماذج حالية في قسم الاتحادية');
+    if (!await TC.confirm(`سيتم إخفاء <b>${m.length}</b> نموذج و<b>${dn}</b> تصميم من قسم شهادات الاتحادية.<br>لن يُحذف أي شيء: الأشخاص والدفعات والمشاركات والشهادات الصادرة والأرشيف تبقى كما هي، ويمكنك استرجاع أي نموذج لاحقًا من «النماذج المؤرشفة». متابعة؟`, { danger: true, ok: 'أرشفة نماذج الاتحادية' })) return;
+    try { const r = await TC.api('POST', '/d/backgrounds/archive', { kind: 'federal', confirm: true }); S.bgs = S.designs = null; TC.toast(`تمت أرشفة ${r.models} نموذج و${r.designs} تصميم`); TD.rerender() } catch (e) { err(e) }
+  };
+  act['a-arch'] = async b => { const a = S.bgs.find(x => x.id === b.dataset.id); if (!await TC.confirm(`أرشفة النموذج «${h(a.name)}» وتصاميمه؟ لا يُحذف شيء ويمكن استرجاعه.`, { ok: 'أرشفة' })) return; try { await TC.api('POST', '/d/backgrounds/archive', { ids: [a.id], confirm: true }); S.bgs = S.designs = null; TC.toast('تمت الأرشفة'); TD.rerender() } catch (e) { err(e) } };
+  act['a-rest'] = async b => { try { await TC.api('POST', `/d/backgrounds/${b.dataset.id}/restore`); S.bgs = S.designs = null; TC.toast('تم الاسترجاع'); TD.rerender() } catch (e) { err(e) } };
+  act['a-kind'] = b => {
+    const a = S.bgs.find(x => x.id === b.dataset.id);
+    TC.modal({ title: 'تحديد نوع النموذج', html: fld('نوع الشهادة', sel('ak_k', [['', '— اختر —'], ['participation', 'شهادة المشاركة'], ['federal', 'شهادة الاتحادية']], a.kind || '')), buttons: [{ t: 'حفظ', cls: 'pr', fn: async () => { const k = $('#ak_k').value; if (!k) { TC.toast('اختر النوع'); return false } try { await TC.api('PUT', '/d/backgrounds/' + a.id, { kind: k }); S.bgs = null; TC.toast('تم الحفظ'); TD.rerender() } catch (e) { err(e); return false } } }, { t: 'إلغاء' }] });
   };
   chg['f-cat'] = b => { S.cat = b.value; TC.V.dz() };
   chg['f-q'] = TC.debounce ? TC.debounce(b => { S.q = b.value; const p = b.selectionStart; TC.V.dz().then(() => { const i = $('#f_q'); if (i) { i.focus(); i.setSelectionRange(p, p) } }) }, 350) : (b => { S.q = b.value });
@@ -137,7 +166,7 @@
     const m = TC.modal({
       title: replaceId ? `استبدال: ${cur.name}` : (scope === 'model' ? 'رفع نموذج شهادة' : 'رفع موارد'), wide: true, xl: scope === 'model',
       html: `<div class="g2">${fld(replaceId ? 'الملف الجديد' : (scope === 'model' ? 'الملف (PDF / PNG / JPG / WEBP)' : 'الملفات (يمكن اختيار عدة صور)'), `<input type="file" id="up_f" accept="${scope === 'model' ? '.pdf,application/pdf,' : ''}.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" ${scope === 'lib' && !replaceId ? 'multiple' : ''}>`)}
-      ${replaceId ? '' : fld('الاسم', '<input id="up_n" placeholder="يُملأ من اسم الملف">')}${replaceId ? '' : fld('التصنيف' + (scope === 'model' ? ' *' : ''), catSelect(scope, S.cat, 'up_c'))}</div>
+      ${replaceId ? '' : fld('الاسم', '<input id="up_n" placeholder="يُملأ من اسم الملف">')}${replaceId ? '' : fld('التصنيف' + (scope === 'model' && !S.kind ? ' *' : ''), catSelect(scope, S.cat, 'up_c'))}${replaceId || scope !== 'model' || !S.kind ? '' : fld('نوع النموذج', `<input value="${KIND_AR[S.kind]}" disabled>`)}</div>
       <div id="up_info" class="tcnote"></div><div id="up_pages" class="tcgal tcgal2 tdpages"></div>`,
       buttons: [{ t: replaceId ? 'استبدال' : 'رفع وحفظ', cls: 'pr', fn: go }, { t: 'إلغاء' }]
     });
@@ -159,7 +188,7 @@
     async function go() {
       const files = st.files || []; if (!files.length) { TC.toast('اختر ملفًا أولًا'); return false }
       const cat = replaceId ? undefined : $('#up_c', m.el).value, nm = replaceId ? '' : $('#up_n', m.el).value.trim();
-      if (!replaceId && scope === 'model' && !cat) { TC.toast('اختر تصنيف النموذج'); return false }
+      if (!replaceId && scope === 'model' && !cat && !S.kind) { TC.toast('اختر تصنيف النموذج'); return false }
       const pr = TC.progress('جارٍ الرفع…'); let done = 0, fail = [];
       try {
         const jobs = [];
@@ -173,7 +202,7 @@
             else { const bm = await readImage(j.f); blob = j.f; bw = bm.width; bh = bm.height; thumb = await thumbOf(bm, scope === 'lib' ? 240 : 480, scope === 'lib' ? 'image/png' : 'image/jpeg'); bm.close(); source = { type: 'img', file: j.f.name } }
             const data = await fileB64(blob), body = { data, w: bw, h: bh, thumb };
             if (replaceId) await TC.api('POST', `/d/${scope === 'model' ? 'backgrounds' : 'library'}/${replaceId}/replace`, body);
-            else { const multi = jobs.length > 1; const name = j.pdf ? (nm || baseName(files[0].name)) + (st.pdf.numPages > 1 ? ` – ص${j.p}` : '') : (multi || !nm ? baseName(j.f.name) : nm); await TC.api('POST', `/d/${scope === 'model' ? 'backgrounds' : 'library'}`, { ...body, name, cat, source }) }
+            else { const multi = jobs.length > 1; const name = j.pdf ? (nm || baseName(files[0].name)) + (st.pdf.numPages > 1 ? ` – ص${j.p}` : '') : (multi || !nm ? baseName(j.f.name) : nm); await TC.api('POST', `/d/${scope === 'model' ? 'backgrounds' : 'library'}`, { ...body, name, cat, source, ...(scope === 'model' && S.kind ? { kind: S.kind } : {}) }) }
             done++;
           } catch (x) { fail.push(x.message) }
         }
@@ -201,16 +230,15 @@
   };
   act['a-new'] = b => newDesign(b.dataset.id);
   async function newDesign(bgId) {
-    const bg = (await need.bgs()).find(x => x.id === bgId);
-    TC.modal({ title: 'تصميم جديد على «' + h(bg.name) + '»', html: `<div class="g2">${fld('اسم القالب', `<input id="nd_n" value="${h(bg.name)} — تصميم">`)}${fld('التصنيف', catSelect('model', bg.cat, 'nd_c'))}</div><p class="tcnote">يمكنك إنشاء عدة قوالب مختلفة على النموذج نفسه.</p>`, buttons: [{ t: 'فتح المحرر', cls: 'pr', fn: () => { const name = $('#nd_n').value.trim(); if (!name) { TC.toast('اكتب اسم القالب'); return false } TD.openEditor({ bgId, name, cat: $('#nd_c').value }) } }, { t: 'إلغاء' }] });
+    const bg = (await need.bgs()).find(x => x.id === bgId); if (bg.archived) return TC.toast('هذا النموذج مؤرشف. استرجعه أولًا.');
+    TC.modal({ title: 'تصميم جديد على «' + h(bg.name) + '»', html: `<div class="g2">${fld('اسم القالب', `<input id="nd_n" value="${h(bg.name)} — تصميم">`)}${fld('نوع التصميم *', bg.kind ? `<input value="${KIND_AR[bg.kind]}" disabled>` : sel('nd_k', [['', '— اختر النوع —'], ['participation', 'شهادة المشاركة'], ['federal', 'شهادة الاتحادية']], ''))}${fld('التصنيف', catSelect('model', bg.cat, 'nd_c'))}</div><p class="tcnote">نوع التصميم إلزامي: يُحفظ ضمن تصاميم هذا النوع ولا يُعتمد في الدفعة إلا لشهادة من النوع نفسه.</p>`, buttons: [{ t: 'فتح المحرر', cls: 'pr', fn: () => { const name = $('#nd_n').value.trim(); if (!name) { TC.toast('اكتب اسم القالب'); return false } const kind = bg.kind || ($('#nd_k') && $('#nd_k').value); if (!kind) { TC.toast('حدّد نوع التصميم'); return false } TD.openEditor({ bgId, name, cat: $('#nd_c').value, kind }) } }, { t: 'إلغاء' }] });
   }
   TD.newDesign = newDesign;
 
   /* ---------- مكتبة الموارد + الخطوط ---------- */
   SV.lib = async () => {
     await need.cats();
-    const tabs = `<div class="tdsub2"><button class="${S.libTab === 'img' ? 'on' : ''}" data-td="libtab" data-k="img">الشعارات والأختام والصور</button><button class="${S.libTab === 'font' ? 'on' : ''}" data-td="libtab" data-k="font">الخطوط</button></div>`;
-    if (S.libTab === 'font') return fontsView(tabs);
+    const tabs = '';
     const [lib, u] = await Promise.all([need.lib(true), libUsage()]);
     const q = S.q.toLowerCase(), list = lib.filter(b => (!S.cat || b.cat === S.cat) && (!q || b.name.toLowerCase().includes(q)));
     put(`${tabs}<div class="bar noprint">${B('+ رفع صور (شعار / ختم / توقيع …)', 'l-up', 'pr')}${B('إدارة التصنيفات', 'cats-lib')}<label>التصنيف${catSelect('lib', S.cat, 'f_cat', true, 'data-tdc="f-cat"')}</label><label style="flex:1">بحث بالاسم<input id="f_q" value="${h(S.q)}" data-tdi="f-q"></label></div>
@@ -218,20 +246,36 @@
       <div class="tcgal tdgal tdlib">${list.map(b => assetCard(b, 'lib', u[b.id])).join('') || `<div class="em" style="grid-column:1/-1">${lib.length ? 'لا نتائج مطابقة' : 'المكتبة فارغة. ارفع أول شعار أو ختم.'}</div>`}</div>`);
   };
   act.libtab = b => { S.libTab = b.dataset.k; S.q = ''; S.cat = ''; TC.V.dz() };
-  async function fontsView(tabs) {
-    const fonts = await need.fonts(true), smp = 'شهادة مشاركة — أحمد محمد 0123 — Certificat de participation Éèà';
-    const rows = TD.FONTS.map(f => `<tr><td data-l="الخط"><b>${h(f.n)}</b> <span class="tcb">${f.ar ? 'عربي' : 'لاتيني'}</span></td><td data-l="معاينة" style="font-family:${TD.fontCss(f.n).replace(/"/g, "'")};font-size:20px">${smp}</td><td data-l="النوع">${f.g ? 'Google Fonts' : 'خط نظام'}</td></tr>`).join('');
-    const up = fonts.map(f => `<tr><td data-l="الخط"><b>${h(f.family)}</b> <span class="tcb">مرفوع</span></td><td data-l="معاينة" style="font-family:'${h(f.family)}';font-weight:${f.weight};font-style:${f.style};font-size:20px">${smp}</td><td data-l="الوزن">${f.weight} ${f.style === 'italic' ? 'مائل' : ''} (${f.ext.toUpperCase()}, ${TC.fmtBytes(f.size)}) ${B('حذف', 'f-del', 'dg', `data-id="${f.id}"`)}</td></tr>`).join('');
-    put(`${tabs}<div class="bar noprint">${B('+ رفع خط (TTF / OTF)', 'f-up', 'pr')}</div><p class="tcnote">الخطوط المدمجة تُحمَّل من Google Fonts (يلزم اتصال بالإنترنت أثناء التصميم والتصدير). الخطوط التي ترفعها تُحفظ في المشروع وتعمل دون اتصال.</p>
-      <div class="tw rtw"><table class="rt"><tr><th>الخط</th><th>معاينة (عربي / فرنسي / أرقام)</th><th>النوع</th></tr>${up}${rows}</table></div>`);
-  }
+  /* ---------- مكتبة الخطوط المركزية ---------- */
+  const FCATS = [['', 'كل التصنيفات'], ['arabic', 'خطوط عربية'], ['french', 'خطوط فرنسية'], ['multi', 'خطوط متعددة اللغات'], ['formal', 'خطوط رسمية'], ['decorative', 'خطوط زخرفية']], FCAT = Object.fromEntries(FCATS);
+  const SMP_AR = 'شهادة مشاركة — أحمد بن محمد ١٢٣٤٥ — 0123456789', SMP_FR = 'Certificat de participation — Éric Élodie Çà ôù';
+  SV.fonts = async () => {
+    const qs = new URLSearchParams(); if (S.fq) qs.set('q', S.fq); if (S.fcat) qs.set('category', S.fcat);
+    const r = await TC.api('GET', '/d/fonts?' + qs); S.fonts = null; const all = (await need.fonts(true)); const items = r.items;
+    const fam = new Map(); for (const f of items) { if (!fam.has(f.family)) fam.set(f.family, []); fam.get(f.family).push(f) }
+    const cards = [...fam.entries()].map(([name, fs]) => `<div class="card tdfont"><h4>${h(fs[0].displayName)} <small dir="ltr">${h(name)}</small></h4>${fs.map(f => `<div class="tdfrow"><div class="tdfprev" style="font-family:'${h(f.family)}';font-weight:${f.weight};font-style:${f.style}"><div dir="rtl" lang="ar">${SMP_AR}</div><div dir="ltr" lang="fr">${SMP_FR}</div></div><div class="tdfmeta"><span class="tcb">${f.weight}${f.style === 'italic' ? ' مائل' : ''}</span> <span class="tcb">${f.ext.toUpperCase()}</span> <span class="tcb ${f.category === 'arabic' || f.category === 'multi' ? 'ok' : ''}">${FCAT[f.category] || 'غير مصنف'}</span> <small>${TC.fmtBytes(f.size)}</small><br><small>${f.designs || f.issued ? `مستعمل في ${f.designs} تصميم و${f.issued} نسخة أرشيفية` : 'غير مستعمل'}</small><div class="ac">${B('تعديل', 'f-edit', '', `data-id="${f.id}"`)}${B('حذف', 'f-del', 'dg', `data-id="${f.id}"`)}</div></div></div>`).join('')}</div>`).join('');
+    const bi = TD.FONTS.map(f => `<tr><td data-l="الخط"><b>${h(f.n)}</b></td><td data-l="النوع">${f.ar ? 'عربي' : 'لاتيني'} · ${f.g ? 'Google Fonts' : 'خط نظام'}</td><td data-l="معاينة" style="font-family:${TD.fontCss(f.n).replace(/"/g, "'")};font-size:18px">${SMP_AR} — ${SMP_FR}</td></tr>`).join('');
+    void all;
+    TC.setV(`<div class="bar noprint">${B('+ رفع خط (TTF / OTF / WOFF / WOFF2)', 'f-up', 'pr')}<label>التصنيف<select data-tdc="f-fcat">${FCATS.map(([k, t]) => `<option value="${k}" ${S.fcat === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label style="flex:1">بحث بالاسم<input id="f_fq" value="${h(S.fq)}" data-tdi="f-fq" placeholder="اسم الخط…"></label></div>
+      <p class="tcnote">مكتبة مركزية: أضف الخط <b>مرة واحدة</b> فيتاح لكل التصاميم والدفعات. الخطوط المرفوعة تُحفظ في المشروع وتعمل دون اتصال، وتُحفظ نسخة منها مع كل شهادة صادرة فلا يتأثر الأرشيف بأي تغيير لاحق.</p>
+      ${cards || `<div class="em">${S.fq || S.fcat ? 'لا نتائج مطابقة' : 'لم تُرفع خطوط بعد. ارفع أول خط (يُنصح برفع الخطوط العربية الرسمية التي تستعملها).'}</div>`}
+      <details class="card" style="margin-top:14px"><summary><b>الخطوط المدمجة (${TD.FONTS.length})</b> — تتطلب اتصالًا بالإنترنت وغير محفوظة في الأرشيف؛ يُنصح برفع نسخة من الخط المستعمل فعليًا</summary><div class="tw rtw"><table class="rt"><tr><th>الخط</th><th>النوع</th><th>معاينة</th></tr>${bi}</table></div></details>`);
+  };
+  chg['f-fcat'] = b => { S.fcat = b.value; TC.V.fonts() };
+  chg['f-fq'] = TC.debounce(b => { S.fq = b.value; const p = b.selectionStart; TC.V.fonts().then(() => { const i = $('#f_fq'); if (i) { i.focus(); i.setSelectionRange(p, p) } }) }, 350);
   act['f-up'] = () => {
-    TC.modal({
-      title: 'رفع خط جديد', html: `<div class="g2">${fld('ملف الخط (TTF / OTF)', '<input type="file" id="fu_f" accept=".ttf,.otf">')}${fld('اسم العائلة', '<input id="fu_n" placeholder="مثال: خط المؤسسة">')}${fld('الوزن', sel('fu_w', [[300, '300 خفيف'], [400, '400 عادي'], [700, '700 عريض'], [500, '500'], [600, '600'], [800, '800'], [900, '900']], 400))}${fld('النمط', sel('fu_s', [['normal', 'عادي'], ['italic', 'مائل']], 'normal'))}</div><p class="tcnote">لإضافة الوزن العريض لنفس الخط ارفعه مرة ثانية بنفس اسم العائلة ووزن 700.</p>`,
-      buttons: [{ t: 'رفع', cls: 'pr', fn: async () => { const f = $('#fu_f').files[0], n = $('#fu_n').value.trim(); if (!f || !n) { TC.toast('اختر الملف واكتب الاسم'); return false } if (!/\.(ttf|otf)$/i.test(f.name)) { TC.toast('المسموح TTF وOTF فقط'); return false } if (f.size > MAXF) { TC.toast('حجم الخط يتجاوز 10MB'); return false } try { await TC.api('POST', '/d/fonts', { family: n, weight: +$('#fu_w').value, style: $('#fu_s').value, data: await fileB64(f) }); S.fonts = null; TD._fontDone = null; TC.toast('تم رفع الخط'); TD.rerender() } catch (e) { err(e); return false } } }, { t: 'إلغاء' }]
+    const m = TC.modal({
+      title: 'رفع خط جديد', html: `<div class="g2">${fld('ملف الخط (TTF / OTF / WOFF / WOFF2)', '<input type="file" id="fu_f" accept=".ttf,.otf,.woff,.woff2">')}${fld('اسم العرض (اختياري)', '<input id="fu_d" placeholder="مثال: خط الشهادات الرسمي">')}${fld('التصنيف', `<select id="fu_c"><option value="">تلقائي (حسب دعم اللغات)</option>${FCATS.slice(1).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>`)}</div><details><summary>خيارات متقدمة</summary><div class="g2">${fld('اسم العائلة (يُقرأ من الملف تلقائيًا)', '<input id="fu_n" placeholder="يُترك فارغًا للقراءة من الملف">')}${fld('الوزن', sel('fu_w', [['', 'تلقائي من الملف'], [300, '300 خفيف'], [400, '400 عادي'], [500, '500'], [600, '600'], [700, '700 عريض'], [800, '800'], [900, '900']], ''))}${fld('النمط', sel('fu_s', [['', 'تلقائي'], ['normal', 'عادي'], ['italic', 'مائل']], ''))}</div></details><div id="fu_prev" class="tcnote"></div><p class="tcnote">يُفحص الملف للتأكد أنه خط حقيقي، ويُمنع تكراره بالمحتوى. لإضافة الوزن العريض ارفع ملفه بالعائلة نفسها. تأكد من أن ترخيص الخط يسمح بالتضمين في المستندات.</p>`,
+      buttons: [{ t: 'رفع', cls: 'pr', fn: async () => { const f = $('#fu_f', m.el).files[0]; if (!f) { TC.toast('اختر ملف الخط'); return false } if (!/\.(ttf|otf|woff2?)$/i.test(f.name)) { TC.toast('المسموح TTF وOTF وWOFF وWOFF2 فقط'); return false } if (f.size > MAXF) { TC.toast('حجم الخط يتجاوز 10MB'); return false }
+        const body = { data: await fileB64(f), displayName: $('#fu_d', m.el).value, category: $('#fu_c', m.el).value, family: $('#fu_n', m.el).value }; if ($('#fu_w', m.el).value) body.weight = +$('#fu_w', m.el).value; if ($('#fu_s', m.el).value) body.style = $('#fu_s', m.el).value;
+        try { const r = await TC.api('POST', '/d/fonts', body); S.fonts = null; TD._fontDone = null; TC.toast(`تم رفع «${r.item.family}» (${r.item.weight}) — ${r.detected.ar ? 'يدعم العربية' : 'بلا عربية'}${r.detected.latin ? ' واللاتينية' : ''}`); TC.V.fonts() } catch (e) { err(e); return false } } }, { t: 'إلغاء' }]
     });
   };
-  act['f-del'] = async b => { if (!await TC.confirm('حذف هذا الخط؟ (لا يُحذف إن كان مستعملًا في قالب)', { danger: true, ok: 'حذف' })) return; try { await TC.api('DELETE', '/d/fonts/' + b.dataset.id); S.fonts = null; TC.toast('تم الحذف'); TD.rerender() } catch (e) { err(e) } };
+  act['f-edit'] = b => {
+    const f = (S.fonts || []).find(x => x.id === b.dataset.id); if (!f) return TC.V.fonts();
+    TC.modal({ title: 'تعديل الخط', html: `<div class="g2">${fld('اسم العرض', `<input id="fe_d" value="${h(f.displayName)}">`)}${fld('التصنيف', `<select id="fe_c"><option value="">غير مصنف</option>${FCATS.slice(1).map(([k, t]) => `<option value="${k}" ${f.category === k ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}</div><p class="tcnote">اسم العائلة (<bdi>${h(f.family)}</bdi>) والوزن ثابتان لأن التصاميم تشير إليهما.</p>`, buttons: [{ t: 'حفظ', cls: 'pr', fn: async () => { try { await TC.api('PUT', '/d/fonts/' + f.id, { displayName: $('#fe_d').value, category: $('#fe_c').value }); S.fonts = null; TD._fontDone = null; TC.toast('تم الحفظ'); TC.V.fonts() } catch (e) { err(e); return false } } }, { t: 'إلغاء' }] });
+  };
+  act['f-del'] = async b => { if (!await TC.confirm('حذف هذا الخط؟ (يُمنع إن كان مستعملًا في تصميم أو في شهادات مؤرشفة)', { danger: true, ok: 'حذف' })) return; try { await TC.api('DELETE', '/d/fonts/' + b.dataset.id); S.fonts = null; TC.toast('تم الحذف'); TC.V.fonts() } catch (e) { err(e) } };
 
   /* ---------- إدارة المتغيرات ---------- */
   const PF = [['ar', 'الاسم واللقب (عربي)'], ['en', 'الاسم واللقب (لاتيني)'], ['dob', 'تاريخ الميلاد'], ['pob', 'مكان الميلاد'], ['dobEn', 'تاريخ الميلاد (لاتيني)'], ['pobEn', 'مكان الميلاد (لاتيني)'], ['notes', 'ملاحظات']];

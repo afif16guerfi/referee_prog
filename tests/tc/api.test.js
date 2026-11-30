@@ -21,11 +21,11 @@ const ok=(c,msg)=>{n++;if(!c){fails++;console.log('✗',msg)}else console.log('�
  r=await call('POST','/api/tc/certs/issue',{kind:'federal',templateId:'faf2',promotionId:P,date:'2026-04-22',start:445,items});ok(r.s===200&&r.j.items.length===5,'إصدار 5 شهادات اتحادية');
  ok(r.j.items.map(x=>x.number).join()==='22042026/445,22042026/446,22042026/447,22042026/448,22042026/449','الأرقام متتالية مرتبطة بالأشخاص');
  ok(r.j.items.every((x,i)=>x.personId===ids[i]),'كل رقم مرتبط بالشخص الصحيح');const certs=r.j.items;
- r=await call('POST','/api/tc/certs/issue',{kind:'federal',templateId:'faf2',date:'2026-04-22',start:448,items:[{personId:ids[0],fields:items[0].fields,render:{}}],allowDuplicates:true});ok(r.s===409&&r.j.code==='NUM_CONFLICT','منع رقم مكرر');
- r=await call('POST','/api/tc/certs/issue',{kind:'federal',templateId:'faf2',date:'2026-04-22',start:450,items:[items[0]]});ok(r.s===409&&r.j.code==='PERSON_DUP','منع شهادة مكررة لنفس الشخص');
+ r=await call('POST','/api/tc/certs/issue',{kind:'federal',templateId:'faf2',promotionId:P,date:'2026-04-22',start:448,items:[{personId:ids[0],fields:items[0].fields,render:{}}],allowDuplicates:true});ok(r.s===409&&r.j.code==='NUM_CONFLICT','منع رقم مكرر');
+ r=await call('POST','/api/tc/certs/issue',{kind:'federal',templateId:'faf2',promotionId:P,date:'2026-04-22',start:450,items:[items[0]]});ok(r.s===409&&r.j.code==='PERSON_DUP','منع شهادة مكررة لنفس الشخص');
  r=await call('POST','/api/tc/numbering/check',{date:'2026-04-23',start:445,count:2});ok(r.j.conflicts.length===0&&r.j.serialOther.length===2,'تنبيه نفس الرقم التسلسلي بتاريخ آخر');
  r=await call('GET','/api/tc/numbering/last');ok(r.j.last.number==='22042026/449','حفظ آخر رقم مستعمل');
- r=await call('POST','/api/tc/certs/issue',{kind:'federal',templateId:'faf2',date:'2026-04-22',start:450,items:[]});ok(r.s===400,'رفض قائمة فارغة');
+ r=await call('POST','/api/tc/certs/issue',{kind:'federal',templateId:'faf2',date:'2026-04-22',start:450,items:[]});ok(r.s===400,'رفض قائمة فارغة');r=await call('POST','/api/tc/certs/issue',{kind:'federal',templateId:'faf2',date:'2026-04-22',start:900,items:[items[0]]});ok(r.s===400&&r.j.code==='PROMOTION_REQUIRED','الإصدار خارج الدفعة مرفوض');
  r=await call('POST','/api/tc/certs/issue',{kind:'federal',templateId:'faf2',date:'2026-02-30',start:1,items:[items[0]]});ok(r.s===400,'رفض تاريخ غير صالح');
  // مشاركة
  const pit=ids.map(id=>({personId:id,fields:{nameAr:'م '+id,dob:'1983-01-10',pob:'الوادي',level:'FAF 2',session:1,start:'2026-04-20',end:'2026-04-24',place:'الوادي',footer:"L.W.F Eloued ‘Stage Entraineur FAF 2 - S1’"},render:{x:1}}));
@@ -43,7 +43,7 @@ const ok=(c,msg)=>{n++;if(!c){fails++;console.log('✗',msg)}else console.log('�
  r=await call('GET','/api/tc/certs?q=مصحح');ok(r.j.total===1,'بحث بالاسم في الأرشيف');
  r=await call('GET','/api/tc/certs?number=447');ok(r.j.total===1,'بحث برقم الشهادة');
  r=await call('POST','/api/tc/certs/'+certs[2].id+'/cancel',{reason:'خطأ'});ok(r.s===200,'إلغاء شهادة');
- r=await call('POST','/api/tc/certs/issue',{kind:'federal',templateId:'faf2',date:'2026-04-22',start:447,items:[{personId:ids[2],fields:items[2].fields,render:{}}],allowDuplicates:true});ok(r.s===409&&r.j.code==='NUM_CONFLICT','الرقم الملغى لا يُعاد استعماله');
+ r=await call('POST','/api/tc/certs/issue',{kind:'federal',templateId:'faf2',promotionId:P,date:'2026-04-22',start:447,items:[{personId:ids[2],fields:items[2].fields,render:{}}],allowDuplicates:true});ok(r.s===409&&r.j.code==='NUM_CONFLICT','الرقم الملغى لا يُعاد استعماله');
  // حذف
  r=await call('DELETE','/api/tc/persons/'+ids[0]);ok(r.s===409,'منع حذف شخص له شهادات');
  r=await call('DELETE','/api/tc/promotions/'+P);ok(r.s===409,'منع حذف دفعة صدرت منها شهادات');

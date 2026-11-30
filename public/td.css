@@ -52,3 +52,16 @@
 @media(max-width:640px){.tdtop input#ed_name{max-width:140px}.tdgal{grid-template-columns:1fr 1fr}.tdth{min-height:80px}}
 #tdv .card b{display:inline;font-size:inherit;font-weight:700}
 .tdsub2{display:flex;gap:6px;margin-bottom:10px}.tdsub2 button{font:inherit;border:1px solid var(--bd);background:var(--cd);color:var(--tx);border-radius:999px;padding:5px 14px;cursor:pointer}.tdsub2 button.on{background:var(--pb);color:var(--pt);border-color:var(--pr);font-weight:700}
+
+/* ===== أنواع التصاميم ومكتبة الخطوط والأقسام الجديدة ===== */
+.tdkinds{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0 16px}
+.tdkind{flex:1 1 220px;display:flex;flex-direction:column;gap:4px;align-items:flex-start;padding:14px 16px;border:2px solid var(--bd,#d5ddd9);border-radius:12px;background:#fff;cursor:pointer;font:inherit;text-align:right}
+.tdkind b{font-size:1.05rem}.tdkind small{color:#667}
+.tdkind.on{border-color:#0b6b4f;background:#eaf5f0;box-shadow:0 0 0 3px rgba(11,107,79,.12)}
+.tdfont h4{margin:0 0 8px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.tdfont h4 small{color:#667;font-weight:400}
+.tdfrow{display:grid;grid-template-columns:1fr minmax(210px,auto);gap:12px;align-items:center;padding:10px 0;border-top:1px dashed #d9e1dd}
+.tdfrow:first-of-type{border-top:0}
+.tdfprev{font-size:22px;line-height:1.7;overflow:hidden;min-width:0}.tdfprev div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tdfmeta{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+@media(max-width:720px){.tdfrow{grid-template-columns:1fr}}
+.tcb.bad{background:#fde7e7;color:#a11}

@@ -84,6 +84,28 @@ module.exports = function mountTechnical(app, { auth, W }) {
   const bad = (r, msg, status = 400, extra) => r.status(status).json({ error: msg, ...(extra || {}) });
   const audit = (q, action, entity, entityId, summary, details) => C('audit').insertOne({ _id: rid(), at: new Date(), user: q.user && q.user.u, action, entity, entityId: entityId || '', summary: S(summary, 300), details: details ? clean(details) : null }).catch(() => {});
 
+  /* ----- المشاركات (علاقة كثير-إلى-كثير) وقفل الدفعات -----
+   tc_participations: وثيقة لكل (دفعة، شخص) مع فهرس فريد ⇒ لا تكرار داخل الدفعة، ويمكن للشخص نفسه دخول دفعات مختلفة.
+   promotions.personIds نسخة مرآة تُعاد بناؤها من المشاركات بعد كل تغيير (للتوافق مع الواجهات والتقارير الحالية). */
+  const assertOpen = p => { if (p && p.locked) throw Object.assign(new Error('الدفعة «' + p.name + '» مقفلة: لا يمكن التعديل أو الإضافة أو الحذف أو الإصدار. افتح القفل أولًا.'), { status: 423 }) };
+  const openPromoOf = async c => { if (c && c.promotionId) assertOpen(await C('promotions').findOne({ _id: c.promotionId })) };
+  const syncMirror = async promoId => {
+    const ids = (await C('participations').find({ promotionId: promoId }).sort({ createdAt: 1, _id: 1 }).toArray()).map(x => x.personId);
+    await C('promotions').updateOne({ _id: promoId }, { $set: { personIds: ids } }); return ids;
+  };
+  async function linkPersons(promo, personIds, user) {
+    let added = 0; const base = Date.now();
+    for (let i = 0; i < personIds.length; i++) {
+      try { await C('participations').insertOne({ _id: rid(), personId: personIds[i], promotionId: promo._id, createdAt: new Date(base + i), addedBy: user && user.u }); added++ }
+      catch (e) { if (!dup(e)) throw e }
+    }
+    await syncMirror(promo._id); return added;
+  }
+  async function unlinkPersons(promo, ids) {
+    const r = await C('participations').deleteMany({ promotionId: promo._id, personId: { $in: ids } });
+    await syncMirror(promo._id); return r.deletedCount || 0;
+  }
+
   /* ================= الإعدادات ================= */
   const getSettings = async () => { const d = await C('settings').findOne({ _id: 'main' }); return { ...DEF_SETTINGS, ...(d ? d.v : {}) } };
   R('get', '/settings', 'view', async (q, r) => r.json({ settings: await getSettings() }));
@@ -123,17 +145,19 @@ module.exports = function mountTechnical(app, { auth, W }) {
   });
   R('get', '/persons/:id', 'view', async (q, r) => {
     const p = await C('persons').findOne({ _id: q.params.id }); if (!p) return bad(r, 'الشخص غير موجود', 404);
-    const promos = await C('promotions').find({ personIds: p._id }).toArray();
+    const parts = await C('participations').find({ personId: p._id }).sort({ createdAt: 1 }).toArray();
+    const promos = parts.length ? await C('promotions').find({ _id: { $in: parts.map(x => x.promotionId) } }).toArray() : [], pm = new Map(promos.map(x => [x._id, x]));
     const certs = await C('certs').find({ personId: p._id }).sort({ issuedAt: -1 }).toArray();
-    r.json({ person: pubPerson(p), promotions: promos.map(x => ({ id: x._id, name: x.name, level: x.level, session: x.session })), certs: certs.map(pubCert) });
+    r.json({ person: pubPerson(p), promotions: parts.map(x => pm.get(x.promotionId)).filter(Boolean).map(x => ({ id: x._id, name: x.name, type: x.type, level: x.level, session: x.session, start: x.start, end: x.end, locked: !!x.locked })), certs: certs.map(pubCert) });
   });
   R('post', '/persons', 'manage', async (q, r) => {
     const b = q.body || {}, p = cleanPerson(b);
     if (!p.ar && !p.en) return bad(r, 'الاسم واللقب مطلوب');
+    let promo0 = null; if (b.promotionId) { promo0 = await C('promotions').findOne({ _id: String(b.promotionId) }); if (!promo0) return bad(r, 'الدفعة غير موجودة', 404); assertOpen(promo0) }
     if (!b.force) { const d = await dupOf(p); if (d.length) return bad(r, 'يوجد شخص بنفس الاسم' + (p.dob ? ' وتاريخ الميلاد' : '') + ' في قاعدة الأشخاص', 409, { code: 'DUP', existing: d.map(pubPerson) }) }
     const doc = { _id: rid(), ...p, key: personKey(p), search: ak([p.ar, p.en].join(' ')), createdAt: new Date(), updatedAt: new Date() };
     await C('persons').insertOne(doc);
-    if (b.promotionId) await C('promotions').updateOne({ _id: String(b.promotionId) }, { $addToSet: { personIds: doc._id } });
+    if (promo0) await linkPersons(promo0, [doc._id], q.user);
     audit(q, 'create', 'person', doc._id, 'إضافة متكون: ' + (p.ar || p.en));
     r.json({ person: pubPerson(doc) });
   });
@@ -145,12 +169,13 @@ module.exports = function mountTechnical(app, { auth, W }) {
     audit(q, 'update', 'person', cur._id, 'تعديل بيانات متكون: ' + (p.ar || p.en), { before: { ar: cur.ar, en: cur.en, dob: cur.dob, pob: cur.pob } });
     r.json({ person: pubPerson({ ...cur, ...p }) });
   });
-  /* حذف نهائي من قاعدة الأشخاص: ممنوع إن وُجدت له شهادات (للحفاظ على السجل) */
+  /* حذف نهائي من قاعدة الأشخاص: ممنوع إن كان مرتبطًا بدفعة أو له شهادة (حماية الأرشيف) */
   R('delete', '/persons/:id', 'manage', async (q, r) => {
     const p = await C('persons').findOne({ _id: q.params.id }); if (!p) return bad(r, 'الشخص غير موجود', 404);
-    if (await C('certs').countDocuments({ personId: p._id })) return bad(r, 'لا يمكن حذف شخص له شهادات صادرة. يمكنك إزالته من الدفعة فقط.', 409);
+    const [nc, np, legacy] = await Promise.all([C('certs').countDocuments({ personId: p._id }), C('participations').countDocuments({ personId: p._id }), C('promotions').countDocuments({ personIds: p._id })]);
+    if (nc) return bad(r, 'لا يمكن حذف شخص له شهادات صادرة (' + nc + '). الشهادات سجل أرشيفي ثابت. يمكنك إزالة مشاركته من الدفعة فقط.', 409, { code: 'HAS_CERTS', certs: nc, promotions: np });
+    if (np || legacy) return bad(r, 'لا يمكن حذف شخص مشارك في ' + Math.max(np, legacy) + ' دفعة. أزل مشاركاته من الدفعات أولًا.', 409, { code: 'HAS_PROMOTIONS', certs: 0, promotions: Math.max(np, legacy) });
     await C('persons').deleteOne({ _id: p._id });
-    await C('promotions').updateMany({ personIds: p._id }, { $pull: { personIds: p._id } });
     audit(q, 'delete', 'person', p._id, 'حذف متكون: ' + (p.ar || p.en));
     r.json({ ok: true });
   });
@@ -161,28 +186,77 @@ module.exports = function mountTechnical(app, { auth, W }) {
     for (const x of all) { const a = by.get(x.key) || []; a.push(x); by.set(x.key, a) }
     r.json({ matches: rows.map(row => { const p = cleanPerson(row), k = personKey(p); return (by.get(k) || []).filter(x => !x.dob || !p.dob || x.dob === p.dob).map(pubPerson) }) });
   });
-  /* استيراد جماعي: لكل صف action = create | link | skip */
+  /* استيراد جماعي آمن: لكل صف action = create | link | skip.
+     1) preview: تقرير كامل بلا أي كتابة.  2) import: يتحقق من كل الصفوف أولًا (وجود أي خطأ يوقف العملية كلها بلا كتابة)،
+     ثم ينفّذ الكتابة وعند أي فشل يتراجع (حذف من أُنشئ وإزالة المشاركات المضافة) فلا تبقى بيانات ناقصة أو مكررة. */
+  async function classifyImport(rows, promo) {
+    const out = [], seen = new Map(), all = await C('persons').find({}).toArray(), byKey = new Map();
+    for (const x of all) { const a = byKey.get(x.key) || []; a.push(x); byKey.set(x.key, a) }
+    const inPromo = new Set(promo ? (await C('participations').find({ promotionId: promo._id }).toArray()).map(x => x.personId) : []);
+    const linkSeen = new Set();
+    rows.forEach((row, i) => {
+      row = row || {}; const act = row.action, o = { row: i, action: act, status: '', error: '', personId: '' };
+      if (act === 'skip') { o.status = 'skipped'; out.push(o); return }
+      if (act === 'link') {
+        o.personId = String(row.existingId || '');
+        const ex = all.find(x => x._id === o.personId);
+        if (!ex) { o.status = 'error'; o.error = 'الشخص الموجود غير موجود' }
+        else if (inPromo.has(ex._id)) { o.status = 'already'; o.error = 'مشارك في الدفعة مسبقًا' }
+        else if (linkSeen.has(ex._id)) { o.status = 'dupInFile'; o.error = 'مكرر داخل الملف' }
+        else { o.status = 'link'; linkSeen.add(ex._id) }
+        out.push(o); return;
+      }
+      if (act !== 'create') { o.status = 'error'; o.error = 'إجراء غير صالح'; out.push(o); return }
+      const p = cleanPerson(row);
+      if (!p.ar && !p.en) { o.status = 'error'; o.error = 'الاسم واللقب مطلوب'; out.push(o); return }
+      const k = personKey(p) + '|' + (p.dob || '');
+      if (seen.has(k)) { o.status = 'dupInFile'; o.error = 'مكرر داخل الملف (الصف ' + (seen.get(k) + 1) + ')'; out.push(o); return }
+      seen.set(k, i);
+      const m = (byKey.get(personKey(p)) || []).filter(x => !x.dob || !p.dob || x.dob === p.dob);
+      o.status = 'create'; if (m.length) { o.matchesExisting = m.length; o.matchId = m[0]._id }
+      out.push(o);
+    });
+    return out;
+  }
+  const importReport = cl => {
+    const c = st => cl.filter(x => x.status === st).length;
+    return { total: cl.length, newPersons: c('create'), existingPersons: c('link') + c('already') + cl.filter(x => x.status === 'create' && x.matchesExisting).length, participationsToAdd: c('create') + c('link'), alreadyInPromotion: c('already'), duplicates: c('dupInFile') + c('already'), errors: c('error'), skipped: c('skipped') };
+  };
+  R('post', '/persons/import/preview', 'view', async (q, r) => {
+    const b = q.body || {}, rows = Array.isArray(b.rows) ? b.rows.slice(0, 2000) : [];
+    let promo = null; if (b.promotionId) { promo = await C('promotions').findOne({ _id: String(b.promotionId) }); if (!promo) return bad(r, 'الدفعة غير موجودة', 404) }
+    const cl = await classifyImport(rows, promo);
+    r.json({ report: importReport(cl), rows: cl, locked: !!(promo && promo.locked) });
+  });
   R('post', '/persons/import', 'manage', async (q, r) => {
     const b = q.body || {}, rows = Array.isArray(b.rows) ? b.rows.slice(0, 2000) : [];
     if (!rows.length) return bad(r, 'لا توجد صفوف للاستيراد');
     let promo = null;
-    if (b.promotionId) { promo = await C('promotions').findOne({ _id: String(b.promotionId) }); if (!promo) return bad(r, 'الدفعة غير موجودة', 404) }
-    const out = { created: 0, linked: 0, skipped: 0, errors: [], ids: [] }, link = [];
-    for (let i = 0; i < rows.length; i++) {
-      const row = rows[i] || {}, act = row.action;
-      if (act === 'skip') { out.skipped++; out.ids[i] = null; continue }
-      if (act === 'link' && row.existingId) {
-        const ex = await C('persons').findOne({ _id: String(row.existingId) });
-        if (!ex) { out.errors.push({ row: i, error: 'الشخص الموجود غير موجود' }); out.ids[i] = null; continue }
-        link.push(ex._id); out.linked++; out.ids[i] = ex._id; continue;
+    if (b.promotionId) { promo = await C('promotions').findOne({ _id: String(b.promotionId) }); if (!promo) return bad(r, 'الدفعة غير موجودة', 404); assertOpen(promo) }
+    const cl = await classifyImport(rows, promo), rep = importReport(cl), errs = cl.filter(x => x.status === 'error' || x.status === 'dupInFile');
+    if (errs.length) return bad(r, `يوجد ${errs.length} صف به خطأ أو تكرار. صحّحها أو استبعدها (تجاهل) ثم أعد الاعتماد. لم يُكتب شيء.`, 400, { code: 'IMPORT_ERRORS', errors: errs.map(x => ({ row: x.row, error: x.error })), report: rep });
+    const out = { created: 0, linked: 0, skipped: rep.skipped, errors: [], ids: [], report: rep, addedToPromotion: 0, alreadyInPromotion: rep.alreadyInPromotion }, createdIds = [], addedIds = [], link = [], now = new Date();
+    try {
+      const docs = [];
+      cl.forEach((x, i) => {
+        if (x.status === 'skipped') { out.ids[i] = null; return }
+        if (x.status === 'already') { out.ids[i] = x.personId; return }
+        if (x.status === 'link') { link.push(x.personId); out.ids[i] = x.personId; out.linked++; return }
+        const p = cleanPerson(rows[i]); const doc = { _id: rid(), ...p, key: personKey(p), search: ak([p.ar, p.en].join(' ')), createdAt: now, updatedAt: now }; docs.push(doc); link.push(doc._id); out.ids[i] = doc._id; out.created++;
+      });
+      if (docs.length) { await C('persons').insertMany(docs, { ordered: true }); createdIds.push(...docs.map(d => d._id)) }
+      if (promo && link.length) {
+        const before = new Set((await C('participations').find({ promotionId: promo._id }).toArray()).map(x => x.personId));
+        const added = await linkPersons(promo, [...new Set(link)], q.user);
+        for (const id of new Set(link)) if (!before.has(id)) addedIds.push(id);
+        out.addedToPromotion = added; out.alreadyInPromotion = rep.alreadyInPromotion;
       }
-      const p = cleanPerson(row);
-      if (!p.ar && !p.en) { out.errors.push({ row: i, error: 'الاسم واللقب مطلوب' }); out.ids[i] = null; continue }
-      const doc = { _id: rid(), ...p, key: personKey(p), search: ak([p.ar, p.en].join(' ')), createdAt: new Date(), updatedAt: new Date() };
-      await C('persons').insertOne(doc); link.push(doc._id); out.created++; out.ids[i] = doc._id;
+    } catch (e) {
+      /* تراجع كامل */
+      try { if (promo && addedIds.length) await unlinkPersons(promo, addedIds); if (promo) await syncMirror(promo._id); if (createdIds.length) await C('persons').deleteMany({ _id: { $in: createdIds } }) } catch (e2) { console.error('import rollback', e2.message) }
+      throw e;
     }
-    if (promo && link.length) await C('promotions').updateOne({ _id: promo._id }, { $addToSet: { personIds: { $each: link } } });
-    audit(q, 'import', 'person', promo ? promo._id : '', `استيراد من Excel: ${out.created} جديد، ${out.linked} مرتبط، ${out.skipped} متجاهَل` + (promo ? ' — ' + promo.name : ''));
+    audit(q, 'import', 'person', promo ? promo._id : '', `استيراد من Excel: ${out.created} جديد، ${out.linked} مرتبط، ${out.skipped} متجاهَل، ${rep.alreadyInPromotion} موجود في الدفعة` + (promo ? ' — ' + promo.name : ''));
     r.json(out);
   });
 
@@ -204,7 +278,7 @@ module.exports = function mountTechnical(app, { auth, W }) {
   function cleanPromo(b) {
     return { name: S(b.name, 120), type: S(b.type, 120), level: normLevel(b.level), session: normSession(b.session), start: normDate(b.start), end: normDate(b.end), place: S(b.place, 100), notes: S(b.notes, 400) };
   }
-  const pubPromo = (p, extra) => ({ id: p._id, name: p.name, type: p.type, level: p.level, session: p.session, start: p.start, end: p.end, place: p.place, notes: p.notes, createdAt: p.createdAt, count: (p.personIds || []).length, ...(extra || {}) });
+  const pubPromo = (p, extra) => ({ id: p._id, name: p.name, type: p.type, level: p.level, session: p.session, start: p.start, end: p.end, place: p.place, notes: p.notes, createdAt: p.createdAt, count: (p.personIds || []).length, locked: !!p.locked, lockedAt: p.lockedAt || null, lockedBy: p.lockedBy || '', designs: { participation: (p.designs && p.designs.participation) || '', federal: (p.designs && p.designs.federal) || '' }, ...(extra || {}) });
   function checkPromo(p) {
     if (!p.name) return 'اسم الدفعة مطلوب';
     if (p.start && !isIso(p.start)) return 'تاريخ البداية غير صالح';
@@ -233,6 +307,7 @@ module.exports = function mountTechnical(app, { auth, W }) {
   });
   R('put', '/promotions/:id', 'manage', async (q, r) => {
     const cur = await C('promotions').findOne({ _id: q.params.id }); if (!cur) return bad(r, 'الدفعة غير موجودة', 404);
+    assertOpen(cur);
     const p = cleanPromo(q.body || {}), e = checkPromo(p); if (e) return bad(r, e);
     const o = await C('promotions').findOne({ nk: ak(p.name) }); if (o && o._id !== cur._id) return bad(r, 'يوجد دفعة بهذا الاسم', 409);
     await C('promotions').updateOne({ _id: cur._id }, { $set: { ...p, nk: ak(p.name) } });
@@ -241,25 +316,38 @@ module.exports = function mountTechnical(app, { auth, W }) {
   });
   R('delete', '/promotions/:id', 'manage', async (q, r) => {
     const p = await C('promotions').findOne({ _id: q.params.id }); if (!p) return bad(r, 'الدفعة غير موجودة', 404);
+    assertOpen(p);
     if (await C('certs').countDocuments({ promotionId: p._id })) return bad(r, 'لا يمكن حذف دفعة صدرت منها شهادات (حفاظًا على الأرشيف). يمكنك تعديل اسمها.', 409);
+    await C('participations').deleteMany({ promotionId: p._id });
     await C('promotions').deleteOne({ _id: p._id }); audit(q, 'delete', 'promotion', p._id, 'حذف دفعة: ' + p.name); r.json({ ok: true });
   });
   R('post', '/promotions/:id/members', 'manage', async (q, r) => {
     const p = await C('promotions').findOne({ _id: q.params.id }); if (!p) return bad(r, 'الدفعة غير موجودة', 404);
+    assertOpen(p);
     const ids = [...new Set((Array.isArray(q.body && q.body.personIds) ? q.body.personIds : []).map(String))].slice(0, 2000);
     const ok = ids.length ? (await C('persons').find({ _id: { $in: ids } }).toArray()).map(x => x._id) : [];
-    const add = ok.filter(i => !(p.personIds || []).includes(i));
-    if (add.length) await C('promotions').updateOne({ _id: p._id }, { $addToSet: { personIds: { $each: add } } });
-    audit(q, 'link', 'promotion', p._id, `إضافة ${add.length} متكون إلى الدفعة ${p.name}`);
-    r.json({ added: add.length, already: ok.length - add.length });
+    const added = await linkPersons(p, ok, q.user);
+    audit(q, 'link', 'promotion', p._id, `إضافة ${added} مشارك إلى الدفعة ${p.name}`);
+    r.json({ added, already: ok.length - added, unknown: ids.length - ok.length });
   });
   R('post', '/promotions/:id/members/remove', 'manage', async (q, r) => {
     const p = await C('promotions').findOne({ _id: q.params.id }); if (!p) return bad(r, 'الدفعة غير موجودة', 404);
+    assertOpen(p);
     const ids = (Array.isArray(q.body && q.body.personIds) ? q.body.personIds : []).map(String);
-    await C('promotions').updateOne({ _id: p._id }, { $pull: { personIds: { $in: ids } } });
-    audit(q, 'unlink', 'promotion', p._id, `إزالة ${ids.length} متكون من الدفعة ${p.name}`);
-    r.json({ removed: ids.length });
+    const removed = await unlinkPersons(p, ids);      // لا تُحذف الشهادات الصادرة ولا سجل الشخص
+    audit(q, 'unlink', 'promotion', p._id, `إزالة ${removed} مشارك من الدفعة ${p.name} (الشهادات الصادرة محفوظة)`);
+    r.json({ removed });
   });
+  /* قفل الدفعة وفك قفلها (يُفرض في كل مسارات الخادم عبر assertOpen) */
+  const setLock = lock => async (q, r) => {
+    const p = await C('promotions').findOne({ _id: q.params.id }); if (!p) return bad(r, 'الدفعة غير موجودة', 404);
+    const now = new Date();
+    await C('promotions').updateOne({ _id: p._id }, lock ? { $set: { locked: true, lockedAt: now, lockedBy: q.user && q.user.u } } : { $set: { locked: false }, $unset: { lockedAt: '', lockedBy: '' } });
+    audit(q, lock ? 'lock' : 'unlock', 'promotion', p._id, (lock ? 'قفل الدفعة: ' : 'فك قفل الدفعة: ') + p.name);
+    r.json({ promotion: pubPromo({ ...p, locked: lock, lockedAt: lock ? now : null, lockedBy: lock ? (q.user && q.user.u) : '' }) });
+  };
+  R('post', '/promotions/:id/lock', 'manage', setLock(true));
+  R('post', '/promotions/:id/unlock', 'manage', setLock(false));
 
   /* ================= المسؤولون والأختام والتوقيعات ================= */
   const PNG_SIG = '89504e470d0a1a0a';
@@ -360,7 +448,7 @@ module.exports = function mountTechnical(app, { auth, W }) {
   R('get', '/numbering/last', 'view', async (q, r) => { const d = await C('settings').findOne({ _id: 'numbering' }); r.json({ last: d ? d.v : null }) });
 
   /* ================= الشهادات ================= */
-  const pubCert = c => ({ id: c._id, kind: c.kind, personId: c.personId, promotionId: c.promotionId, promotionName: c.promotionName, templateId: c.templateId, number: c.number || '', issueDate: c.issueDate, issuedAt: c.issuedAt, status: c.status, version: c.version, hasPdf: !!c.hasPdf, name: c.name, data: c.data });
+  const pubCert = c => ({ id: c._id, kind: c.kind, personId: c.personId, promotionId: c.promotionId, promotionName: c.promotionName, templateId: c.templateId, number: c.number || '', issueDate: c.issueDate, issuedAt: c.issuedAt, status: c.status, version: c.version, hasPdf: !!c.hasPdf, name: c.name, data: c.data, engine: c.engine || 'legacy', designId: c.designId || '', designName: c.designName || '', snapId: c.snapId || '' });
   function cleanFields(kind, f) {
     f = f || {}; const o = {};
     if (kind === 'federal') { for (const k of ['nameAr', 'nameEn', 'dobAr', 'pobAr', 'dobEn', 'pobEn']) o[k] = S(f[k], 140) }
@@ -378,7 +466,8 @@ module.exports = function mountTechnical(app, { auth, W }) {
     if (kind === 'federal' ? !FED_TEMPLATES.includes(tpl) : !PART_TEMPLATES.includes(tpl)) return bad(r, 'القالب غير صالح');
     const items = Array.isArray(b.items) ? b.items : [];
     if (!items.length) return bad(r, 'لا توجد شهادات لإصدارها'); if (items.length > 500) return bad(r, 'الحد الأقصى 500 شهادة في العملية الواحدة');
-    let promo = null; if (b.promotionId) { promo = await C('promotions').findOne({ _id: String(b.promotionId) }); if (!promo) return bad(r, 'الدفعة غير موجودة', 404) }
+    let promo = null; if (!b.promotionId) return bad(r, 'إصدار الشهادات يتم داخل الدفعة فقط', 400, { code: 'PROMOTION_REQUIRED' });
+    if (b.promotionId) { promo = await C('promotions').findOne({ _id: String(b.promotionId) }); if (!promo) return bad(r, 'الدفعة غير موجودة', 404); assertOpen(promo) }
     const ids = items.map(i => String(i && i.personId || ''));
     if (new Set(ids).size !== ids.length) return bad(r, 'يوجد شخص مكرر في القائمة');
     const people = await C('persons').find({ _id: { $in: ids } }).toArray(), pm = new Map(people.map(p => [p._id, p]));
@@ -429,11 +518,12 @@ module.exports = function mountTechnical(app, { auth, W }) {
   });
   R('get', '/certs/:id', 'view', async (q, r) => {
     const c = await C('certs').findOne({ _id: q.params.id }); if (!c) return bad(r, 'الشهادة غير موجودة', 404);
-    r.json({ cert: { ...pubCert(c), render: c.render, history: c.history } });
+    r.json({ cert: { ...pubCert(c), render: c.render, history: c.history, ...(c.engine === 'design' ? { values: c.values, person: c.person, promo: c.promo } : {}) } });
   });
   /* إعادة إصدار بتصحيح البيانات: نسخة جديدة (version+1) بنفس الرقم، والقديمة تبقى محفوظة بحالة superseded */
   R('post', '/certs/:id/reissue', 'issue', async (q, r) => {
     const old = await C('certs').findOne({ _id: q.params.id }); if (!old) return bad(r, 'الشهادة غير موجودة', 404);
+    await openPromoOf(old);
     if (old.status !== 'issued' || !old.current) return bad(r, 'يمكن إعادة إصدار النسخة السارية فقط', 409);
     const b = q.body || {}, f = cleanFields(old.kind, b.fields);
     if (!f.nameAr) return bad(r, 'الاسم العربي مطلوب'); if (old.kind === 'federal' && !f.nameEn) return bad(r, 'الاسم الإنجليزي مطلوب');
@@ -447,6 +537,7 @@ module.exports = function mountTechnical(app, { auth, W }) {
   });
   R('post', '/certs/:id/cancel', 'issue', async (q, r) => {
     const c = await C('certs').findOne({ _id: q.params.id }); if (!c) return bad(r, 'الشهادة غير موجودة', 404);
+    await openPromoOf(c);
     if (c.status !== 'issued') return bad(r, 'الشهادة ليست سارية', 409);
     const note = S(q.body && q.body.reason, 200), now = new Date();
     await C('certs').updateOne({ _id: c._id }, { $set: { status: 'cancelled', cancelledAt: now, cancelReason: note }, $push: { history: { at: now, by: q.user && q.user.u, action: 'cancel', note } } });
@@ -456,6 +547,7 @@ module.exports = function mountTechnical(app, { auth, W }) {
   /* نسخة PDF المعتمدة */
   R('put', '/certs/:id/pdf', 'issue', async (q, r) => {
     const c = await C('certs').findOne({ _id: q.params.id }); if (!c) return bad(r, 'الشهادة غير موجودة', 404);
+    await openPromoOf(c);
     const b64 = q.body && q.body.pdf; if (typeof b64 !== 'string' || b64.length > 9 * 1024 * 1024) return bad(r, 'ملف PDF غير صالح أو كبير جدًا');
     const buf = Buffer.from(b64, 'base64'); if (buf.slice(0, 5).toString() !== '%PDF-') return bad(r, 'الملف ليس PDF صالحًا');
     await C('files').updateOne({ _id: c._id }, { $set: { pdf: b64, size: buf.length, at: new Date() } }, { upsert: true });
@@ -466,7 +558,7 @@ module.exports = function mountTechnical(app, { auth, W }) {
     const f = await C('files').findOne({ _id: q.params.id }); if (!f) return bad(r, 'لا توجد نسخة PDF محفوظة لهذه الشهادة', 404);
     r.set({ 'Content-Type': 'application/pdf', 'Cache-Control': 'private, no-store' }); r.status(200).send(Buffer.from(f.pdf, 'base64'));
   }));
-  R('delete', '/certs/:id/pdf', 'issue', async (q, r) => { await C('files').deleteOne({ _id: q.params.id }); await C('certs').updateOne({ _id: q.params.id }, { $set: { hasPdf: false } }); r.json({ ok: true }) });
+  R('delete', '/certs/:id/pdf', 'issue', async (q, r) => { await openPromoOf(await C('certs').findOne({ _id: q.params.id })); await C('files').deleteOne({ _id: q.params.id }); await C('certs').updateOne({ _id: q.params.id }, { $set: { hasPdf: false } }); r.json({ ok: true }) });
 
   /* ================= لوحة الإحصائيات وسجل العمليات ================= */
   R('get', '/summary', 'view', async (q, r) => {
@@ -482,13 +574,20 @@ module.exports = function mountTechnical(app, { auth, W }) {
   });
 
   /* ================= التهيئة بعد الاتصال بقاعدة البيانات ================= */
-  const D = require('./designer')({ R, C, bad, audit, rid, S, SL });
+  const D = require('./designer')({ R, C, bad, audit, rid, S, SL, X: { assertOpen, openPromoOf, numCheck, numArgs, isIso, ak, pubCert } });
   async function init(database) {
     db = database;
     const ix = async (n, k, o) => { try { await C(n).createIndex(k, o) } catch (e) { console.error('tc index', n, e.message) } };
     await ix('persons', { key: 1 }); await ix('promotions', { personIds: 1 }); await ix('promotions', { nk: 1 });
     await ix('certs', { kind: 1, personId: 1 }); await ix('certs', { promotionId: 1 }); await ix('certs', { number: 1 }); await ix('certs', { issuedAt: -1 });
     await ix('officials', { position: 1 });
+    await ix('participations', { promotionId: 1, personId: 1 }, { unique: true }); await ix('participations', { personId: 1 });
+    /* ترحيل لمرة واحدة (آمن للتكرار): كل عضو في promotions.personIds يحصل على وثيقة مشاركة. لا يُحذف شيء */
+    for (const p of await C('promotions').find({}).toArray()) {
+      const ids = p.personIds || []; if (!ids.length) continue;
+      const have = new Set((await C('participations').find({ promotionId: p._id }).toArray()).map(x => x.personId)), base = (p.createdAt ? new Date(p.createdAt).getTime() : Date.now());
+      for (let i = 0; i < ids.length; i++) if (!have.has(ids[i])) { try { await C('participations').insertOne({ _id: rid(), personId: ids[i], promotionId: p._id, createdAt: new Date(base + i), migrated: true }) } catch (e) { if (!dup(e)) throw e } }
+    }
     await D.init();
   }
   return { init };
