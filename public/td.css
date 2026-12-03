@@ -65,3 +65,21 @@
 .tdfmeta{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
 @media(max-width:720px){.tdfrow{grid-template-columns:1fr}}
 .tcb.bad{background:#fde7e7;color:#a11}
+
+/* ===== إضافات: علامة الحذف × · سطر جديد في محرر النص · قوائم الخطوط · الخطوط المحجوزة ===== */
+.tdfr.hov{border:1px dashed #2563eb;background:rgba(37,99,235,.05)}
+/* علامة × في الزاوية العلوية اليسرى؛ جزء من طبقة التحرير فقط (لا تدخل في الرسم ولا التصدير ولا الطباعة) ولا تغيّر قياس العنصر */
+.tdx{position:absolute;left:-13px;top:-13px;width:26px;height:26px;box-sizing:border-box;border-radius:50%;background:#dc2626;color:#fff;border:2px solid #fff;
+  font:700 18px/20px Arial,sans-serif;text-align:center;cursor:pointer;pointer-events:auto;z-index:4;box-shadow:0 1px 4px rgba(0,0,0,.45);user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.tdx:hover{background:#b91c1c}
+@media (pointer:coarse){.tdx{left:-18px;top:-18px;width:36px;height:36px;font-size:24px;line-height:30px}}
+.tdov.clean .tdx{display:none}
+@media print{.tdx,.tdfr,.tdg{display:none!important}}
+/* محرر النص: الأسطر الجديدة تظهر فعلًا (بدونها تُطوى \n فلا يبدو أن Enter فعل شيئًا) */
+.tdte{white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text;-webkit-tap-highlight-color:transparent;max-height:42vh}
+.tdr select optgroup{font-weight:700;font-style:normal}
+.tdrsv{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;border:1px dashed #d97706;background:#fffbeb;color:#78350f;border-radius:8px;padding:8px 10px;margin:6px 0}
+.tdrsv.ok{border-color:#16a34a;background:#f0fdf4;color:#14532d}
+.tdfcat{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
+.tdfcat .btn.on{background:#2563eb;color:#fff}
+.tdcat-prev{font-size:18px;line-height:1.7}

@@ -10,17 +10,52 @@
 
   /* ---------------- الخطوط ---------------- */
   const AR_FB = '"Noto Naskh Arabic","Noto Sans Arabic",Tahoma,"DejaVu Sans",sans-serif';
+  /* c = تصنيفات الخط (أول تصنيف هو الأساسي). lazy = لا يُحمَّل ملف التنسيق من Google Fonts إلا عند الاستعمال أو المعاينة.
+     كلها خطوط حقيقية من Google Fonts (تحتاج اتصالًا بالإنترنت في المتصفح)؛ لحفظ نسخة منها في الأرشيف ارفع ملفها إلى «إدارة الخطوط». */
   TD.FONTS = [
-    { n: 'Cairo', ar: 1, g: 'Cairo:wght@300;400;500;600;700;800' },
-    { n: 'Tajawal', ar: 1, g: 'Tajawal:wght@300;400;500;700;800' },
-    { n: 'Amiri', ar: 1, g: 'Amiri:ital,wght@0,400;0,700;1,400;1,700' },
-    { n: 'Noto Naskh Arabic', ar: 1, g: 'Noto+Naskh+Arabic:wght@400;500;600;700' },
-    { n: 'Noto Sans Arabic', ar: 1, g: 'Noto+Sans+Arabic:wght@300;400;500;600;700;800' },
-    { n: 'Almarai', ar: 1, g: 'Almarai:wght@300;400;700;800' },
-    { n: 'IBM Plex Sans Arabic', ar: 1, g: 'IBM+Plex+Sans+Arabic:wght@300;400;500;600;700' },
-    { n: 'Changa', ar: 1, g: 'Changa:wght@300;400;500;600;700;800' },
-    { n: 'Mada', ar: 1, g: 'Mada:wght@300;400;500;600;700;900' },
-    { n: 'Reem Kufi', ar: 1, g: 'Reem+Kufi:wght@400;500;600;700' },
+    { n: 'Cairo', ar: 1, g: 'Cairo:wght@300;400;500;600;700;800', c: ['modern', 'formal', 'sports'] },
+    { n: 'Tajawal', ar: 1, g: 'Tajawal:wght@300;400;500;700;800', c: ['modern', 'formal'] },
+    { n: 'Amiri', ar: 1, g: 'Amiri:ital,wght@0,400;0,700;1,400;1,700', c: ['naskh', 'classic', 'formal'] },
+    { n: 'Noto Naskh Arabic', ar: 1, g: 'Noto+Naskh+Arabic:wght@400;500;600;700', c: ['naskh', 'formal'] },
+    { n: 'Noto Sans Arabic', ar: 1, g: 'Noto+Sans+Arabic:wght@300;400;500;600;700;800', c: ['modern', 'formal'] },
+    { n: 'Almarai', ar: 1, g: 'Almarai:wght@300;400;700;800', c: ['modern', 'formal'] },
+    { n: 'IBM Plex Sans Arabic', ar: 1, g: 'IBM+Plex+Sans+Arabic:wght@300;400;500;600;700', c: ['modern', 'formal'] },
+    { n: 'Changa', ar: 1, g: 'Changa:wght@300;400;500;600;700;800', c: ['modern', 'sports'] },
+    { n: 'Mada', ar: 1, g: 'Mada:wght@300;400;500;600;700;900', c: ['modern', 'sports'] },
+    { n: 'Reem Kufi', ar: 1, g: 'Reem+Kufi:wght@400;500;600;700', c: ['kufi', 'modern', 'sports'] },
+    { n: 'Scheherazade New', ar: 1, lazy: 1, g: 'Scheherazade+New:wght@400;500;600;700', c: ['naskh', 'classic'] },
+    { n: 'Lateef', ar: 1, lazy: 1, g: 'Lateef:wght@200;300;400;500;600;700;800', c: ['naskh', 'classic'] },
+    { n: 'Markazi Text', ar: 1, lazy: 1, g: 'Markazi+Text:wght@400;500;600;700', c: ['naskh', 'formal'] },
+    { n: 'Amiri Quran', ar: 1, lazy: 1, g: 'Amiri+Quran', c: ['naskh', 'classic'] },
+    { n: 'Harmattan', ar: 1, lazy: 1, g: 'Harmattan:wght@400;500;600;700', c: ['arabic'] },
+    { n: 'Aref Ruqaa', ar: 1, lazy: 1, g: 'Aref+Ruqaa:wght@400;700', c: ['ruqaa', 'classic'] },
+    { n: 'Aref Ruqaa Ink', ar: 1, lazy: 1, g: 'Aref+Ruqaa+Ink:wght@400;700', c: ['ruqaa', 'decorative'] },
+    { n: 'Reem Kufi Fun', ar: 1, lazy: 1, g: 'Reem+Kufi+Fun:wght@400;500;600;700', c: ['kufi', 'decorative'] },
+    { n: 'Reem Kufi Ink', ar: 1, lazy: 1, g: 'Reem+Kufi+Ink', c: ['kufi', 'decorative'] },
+    { n: 'Noto Kufi Arabic', ar: 1, lazy: 1, g: 'Noto+Kufi+Arabic:wght@100..900', c: ['kufi', 'modern', 'formal'] },
+    { n: 'Kufam', ar: 1, lazy: 1, g: 'Kufam:wght@400..900', c: ['kufi', 'sports'] },
+    { n: 'Lalezar', ar: 1, lazy: 1, g: 'Lalezar', c: ['decorative', 'sports'] },
+    { n: 'Rakkas', ar: 1, lazy: 1, g: 'Rakkas', c: ['decorative', 'sports'] },
+    { n: 'Jomhuria', ar: 1, lazy: 1, g: 'Jomhuria', c: ['decorative'] },
+    { n: 'Katibeh', ar: 1, lazy: 1, g: 'Katibeh', c: ['decorative', 'classic'] },
+    { n: 'Mirza', ar: 1, lazy: 1, g: 'Mirza:wght@400;500;600;700', c: ['classic', 'decorative'] },
+    { n: 'Vibes', ar: 1, lazy: 1, g: 'Vibes', c: ['decorative'] },
+    { n: 'Blaka', ar: 1, lazy: 1, g: 'Blaka', c: ['decorative'] },
+    { n: 'Blaka Ink', ar: 1, lazy: 1, g: 'Blaka+Ink', c: ['decorative'] },
+    { n: 'Blaka Hollow', ar: 1, lazy: 1, g: 'Blaka+Hollow', c: ['decorative'] },
+    { n: 'Lemonada', ar: 1, lazy: 1, g: 'Lemonada:wght@300..700', c: ['decorative', 'modern'] },
+    { n: 'El Messiri', ar: 1, lazy: 1, g: 'El+Messiri:wght@400..700', c: ['classic', 'decorative', 'formal'] },
+    { n: 'Marhey', ar: 1, lazy: 1, g: 'Marhey:wght@300..700', c: ['decorative', 'modern'] },
+    { n: 'Noto Nastaliq Urdu', ar: 1, lazy: 1, g: 'Noto+Nastaliq+Urdu:wght@400..700', c: ['classic'] },
+    { n: 'Gulzar', ar: 1, lazy: 1, g: 'Gulzar', c: ['classic'] },
+    { n: 'Cairo Play', ar: 1, lazy: 1, g: 'Cairo+Play:wght@200..900', c: ['modern', 'sports'] },
+    { n: 'Readex Pro', ar: 1, lazy: 1, g: 'Readex+Pro:wght@200..700', c: ['modern'] },
+    { n: 'Vazirmatn', ar: 1, lazy: 1, g: 'Vazirmatn:wght@100..900', c: ['modern'] },
+    { n: 'Alexandria', ar: 1, lazy: 1, g: 'Alexandria:wght@100..900', c: ['modern', 'sports'] },
+    { n: 'Baloo Bhaijaan 2', ar: 1, lazy: 1, g: 'Baloo+Bhaijaan+2:wght@400..800', c: ['modern', 'sports'] },
+    { n: 'Rubik', ar: 1, lazy: 1, g: 'Rubik:wght@300..900', c: ['modern', 'sports'] },
+    { n: 'Zain', ar: 1, lazy: 1, g: 'Zain:wght@200;300;400;700;800;900', c: ['modern'] },
+    { n: 'Playpen Sans Arabic', ar: 1, lazy: 1, g: 'Playpen+Sans+Arabic:wght@100..800', c: ['modern', 'decorative'] },
     { n: 'Arial', fb: 'Arial,Helvetica,"Liberation Sans",sans-serif' },
     { n: 'Times New Roman', fb: '"Times New Roman",Times,"Liberation Serif",serif' },
     { n: 'Georgia', fb: 'Georgia,"DejaVu Serif",serif' },
@@ -29,7 +64,14 @@
     { n: 'Open Sans', g: 'Open+Sans:ital,wght@0,300;0,400;0,600;0,700;1,300;1,400;1,600;1,700' },
     { n: 'Lato', g: 'Lato:ital,wght@0,300;0,400;0,700;1,300;1,400;1,700' }
   ];
-  TD.WEIGHTS = [[300, 'خفيف Light'], [400, 'عادي Regular'], [500, 'متوسط Medium'], [600, 'شبه عريض'], [700, 'عريض Bold'], [800, 'عريض جدًا']];
+  /* تصنيفات الخطوط (للواجهة): المفتاح يطابق تصنيفات الخادم */
+  TD.FCATS = [['arabic', 'عربية عامة'], ['classic', 'كلاسيكية'], ['modern', 'حديثة'], ['naskh', 'نسخ'], ['ruqaa', 'رقعة'], ['thuluth', 'ثلث'], ['kufi', 'كوفي'], ['decorative', 'مزخرفة'], ['formal', 'رسمية للشهادات'], ['sports', 'للتكوينات الرياضية'], ['french', 'لاتينية / فرنسية'], ['multi', 'متعددة اللغات']];
+  /* خطوط مطلوبة لا تتوفر لها ملفات مجانية ضمن المشروع: تُرفع يدويًا إلى «إدارة الخطوط» (لا يُستبدل بها أي خط آخر ولا يُسمّى بديل باسمها) */
+  TD.RESERVED = [
+    { key: 'sultan', title: 'Sultan (بجميع أنواعه وأوزانه)', rx: /sultan/i, hint: 'ارفع ملفات Sultan كلها دفعة واحدة (Normal / Bold / Black… بحسب ما لديك).' },
+    { key: 'khalid', title: 'Khalid Art Bold', rx: /khalid\s*art/i, hint: 'ارفع ملف Khalid Art Bold (TTF/OTF).' }
+  ];
+  TD.WEIGHTS = [[100, 'رفيع Thin'], [200, 'خفيف جدًا ExtraLight'], [300, 'خفيف Light'], [400, 'عادي Regular'], [500, 'متوسط Medium'], [600, 'شبه عريض SemiBold'], [700, 'عريض Bold'], [800, 'عريض جدًا ExtraBold'], [900, 'أسود Black']];
   const upl = new Map();   // family → {weight,style}[] للخطوط المرفوعة
   const meta = new Map();  // family → اسم العرض (من مكتبة الخطوط)
   TD.fontCss = f => {
@@ -41,8 +83,22 @@
     started: false,
     init() {
       if (this.started) return; this.started = true;
-      for (const f of TD.FONTS) if (f.g) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=' + f.g + '&display=swap'; document.head.appendChild(l) }
+      for (const f of TD.FONTS) if (f.g && !f.lazy) this.link(f.n);
     },
+    /* يضيف ملف تنسيق الخط من Google Fonts مرة واحدة (عند الاستعمال أو المعاينة فقط للخطوط الكثيرة) */
+    link(name) {
+      const d = TD.FONTS.find(x => x.n === name); if (!d || !d.g || d._l) return false; d._l = 1;
+      const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=' + d.g + '&display=swap'; l.dataset.tdfont = name; document.head.appendChild(l); return true;
+    },
+    /* قائمة الخطوط مجمّعة للمحرر: المكتبة المرفوعة أولًا ثم المدمجة حسب التصنيف */
+    groups() {
+      const g = []; const lib = [...upl.keys()]; if (lib.length) g.push({ label: '★ خطوطي المرفوعة', items: lib });
+      for (const [k, t] of TD.FCATS) { const it = TD.FONTS.filter(f => f.c && f.c[0] === k).map(f => f.n); if (it.length) g.push({ label: t, items: it }) }
+      const used = new Set(g.flatMap(x => x.items)), rest = TD.FONTS.filter(f => !used.has(f.n)).map(f => f.n); if (rest.length) g.push({ label: 'لاتينية ونظام', items: rest });
+      return g;
+    },
+    /* عائلات المكتبة المرفوعة التي تطابق خطًا محجوزًا (Sultan / Khalid Art) */
+    reserved(rx) { return [...upl.keys()].filter(f => rx.test(f)) },
     /* خطوط المستخدم المرفوعة: تُسجَّل بـ FontFace من الخادم */
     async loadUploaded(list) {
       for (const f of list) {
@@ -282,6 +338,7 @@
       if (it.hidden || (env.skip && env.skip.has(it.id))) continue;
       ctx.save(); ctx.globalAlpha = it.op; ctx.translate(it.x + it.w / 2, it.y + it.h / 2); if (it.rot) ctx.rotate(it.rot * Math.PI / 180); ctx.translate(-it.w / 2, -it.h / 2);
       if (it.type === 'text') {
+        if (it.hideEmpty && (it.runs || []).some(r => r.t === 'v' && !(env.values || {})[r.k])) { ctx.restore(); continue }   // متغير فارغ ⇒ لا يظهر المربع بكامله
         if (it.bgc) { ctx.save(); ctx.globalAlpha *= it.bga; ctx.fillStyle = it.bgc; ctx.fillRect(0, 0, it.w, it.h); ctx.restore() }
         const w = []; const L = TD.layoutText(it, env.values || {}, w); drawText(ctx, it, L); for (const x of w) env.warnings.push({ ...x, id: it.id, name: it.name });
         if (!env.noFontCheck) { const fs = new Set([(it.st && it.st.f) || BASE.f]); for (const r of it.runs || []) if (r.f) fs.add(r.f); for (const f of fs) if (!TD.fonts.has(f) && !(env.warnings.some(x => x.kind === 'font' && x.key === f))) env.warnings.push({ kind: 'font', key: f, id: it.id, name: it.name }) }
@@ -305,6 +362,7 @@
       const add = st => { const s = { ...BASE, ...it.st, ...st }; combos.add(`${s.f}|${s.w}|${s.i ? 1 : 0}|` + (AR_RX.test(JSON.stringify(it.runs)) ? 'مرحبا Abc 123' : 'Abc 123 éè')); combos.add(`${s.f}|${s.w}|${s.i ? 1 : 0}|مرحبا Abc 123`) };
       add({}); for (const r of it.runs) add(r);
     }
+    for (const c of combos) TD.fonts.link(c.split('|')[0]);
     await TD.fonts.ensure(combos);
     if (env.bgBlob && (!env.bg || env.bgBlobLoaded !== env.bgBlob)) { env.bg = await TD.bitmap(env.bgBlob); env.bgBlobLoaded = env.bgBlob }
     env.images = env.images || new Map(); const need = [...new Set(doc.items.filter(i => i.type === 'image').map(i => i.lib))];

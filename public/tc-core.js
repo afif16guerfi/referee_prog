@@ -36,18 +36,19 @@
   TC.fmtBytes = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB';
 
   const ORD = ['', 'الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر'];
-  TC.ordinal = n => n ? (ORD[n] || 'رقم ' + n) : '';
+  /* رقم التجمع اختياري وبأي صيغة: الرقم يُحوَّل إلى ترتيبي (للقوالب القديمة)، وأي نص آخر يبقى كما أدخله المستخدم */
+  const isNumSes = v => v !== null && v !== undefined && /^\d{1,3}$/.test(String(v).trim());
+  TC.isNumSession = isNumSes;
+  TC.ordinal = n => { if (n === null || n === undefined || String(n).trim() === '') return ''; if (isNumSes(n)) { const k = +n; return k ? (ORD[k] || 'رقم ' + k) : '' } return String(n).trim() };
   /* رقم التجمع من نص: 2 / S2 / "الثاني" / second */
   TC.parseSession = v => {
     const s = String(v == null ? '' : v).trim(); if (!s) return null;
-    const m = s.match(/(\d{1,2})/); if (m) return +m[1] >= 1 && +m[1] <= 30 ? +m[1] : null;
-    const i = ORD.findIndex(o => o && TC.ak(s).includes(TC.ak(o).replace(/^ال/, '')));
-    return i > 0 ? i : null;
+    return isNumSes(s) ? +s : s;   // لا تُفرض صيغة: الأرقام أرقامًا وأي نص آخر كما كُتب
   };
   TC.normLevel = v => { const s = String(v == null ? '' : v).trim(); const m = s.match(/^(?:faf)?\s*[-_]?\s*(\d)$/i); return m ? 'FAF ' + m[1] : s.replace(/^faf\s*(\d)$/i, 'FAF $1') };
   /* النص السفلي الآلي: L.W.F Eloued ‘Stage Entraineur FAF 1 - S2’ */
   TC.footerText = (st, level, session) => {
-    const mid = [st.stageLabel, level].filter(Boolean).join(' ') + (session ? ' - S' + session : '');
+    const mid = [st.stageLabel, level].filter(Boolean).join(' ') + (session !== null && session !== undefined && String(session).trim() ? (isNumSes(session) ? ' - S' + String(session).trim() : ' - ' + String(session).trim()) : '');
     return [st.footerPrefix, mid ? '‘' + mid + '’' : ''].filter(Boolean).join(' ');
   };
   /* "ب" + المكان (بالوادي) دون تكرارها إن كُتبت */

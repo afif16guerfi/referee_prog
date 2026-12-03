@@ -48,7 +48,7 @@ module.exports = function mountDesigner(ctx) {
   const crypto = require('crypto'); let fontkit = null; try { fontkit = require('fontkit') } catch (e) { console.error('fontkit غير متوفر: سيُكتفى بفحص ترويسة الخط') }
   const KINDS = ['participation', 'federal'], KIND_AR = { participation: 'شهادة مشاركة', federal: 'شهادة اتحادية' };
   const kindFromCat = n => /اتحاد|federal|faf/i.test(n || '') ? 'federal' : /مشارك|participation/i.test(n || '') ? 'participation' : '';
-  const FONT_CATS = ['arabic', 'french', 'multi', 'formal', 'decorative'];
+  const FONT_CATS = ['arabic', 'french', 'multi', 'formal', 'decorative', 'classic', 'modern', 'naskh', 'ruqaa', 'thuluth', 'kufi', 'sports'];
   const num = (v, lo, hi, d) => { v = Number(v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d };
   const bool = v => v === true;
   const color = (v, d) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v)) ? v.toLowerCase() : d;
@@ -341,6 +341,8 @@ module.exports = function mountDesigner(ctx) {
       o.align = oneOf(it.align, ['right', 'left', 'center', 'justify'], 'center'); o.valign = oneOf(it.valign, ['top', 'middle', 'bottom'], 'middle'); o.dir = oneOf(it.dir, ['rtl', 'ltr'], 'rtl');
       o.lh = num(it.lh, 0.6, 4, 1.3); o.ws = num(it.ws, -10, 80, 0); o.pad = num(it.pad, 0, 200, 0); o.parSp = num(it.parSp, 0, 200, 0);
       o.wrap = it.wrap !== false; o.fit = oneOf(it.fit, ['none', 'shrink'], 'shrink'); o.bgc = color(it.bgc, ''); o.bga = num(it.bga, 0, 1, 1);
+      if (it.role === 'footer') o.role = 'footer';        // النص السفلي الاختياري (يُفعَّل/يُعطَّل من المحرر)
+      if (it.hideEmpty === true) o.hideEmpty = true;      // يُخفى المربع كله إن كان أحد متغيراته فارغًا
     } else if (type === 'shape') {
       o.shape = oneOf(it.shape, SHAPES, 'rect'); o.fillOn = it.fillOn !== false && bool(it.fillOn); o.fill = color(it.fill, '#ffffff'); o.fa = num(it.fa, 0, 1, 1);
       o.stroke = color(it.stroke, '#000000'); o.sw = num(it.sw, 0, 100, 2); o.sa = num(it.sa, 0, 1, 1); o.radius = num(it.radius, 0, 2000, 0); o.dash = bool(it.dash);
@@ -489,7 +491,7 @@ module.exports = function mountDesigner(ctx) {
   const KEY_OK = /^[\p{L}\p{N}_]{1,40}$/u;
   const cleanValues = v => { const o = {}; if (!v || typeof v !== 'object') return o; for (const k of Object.keys(v).slice(0, 80)) if (KEY_OK.test(k)) o[k] = String(v[k] == null ? '' : v[k]).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').slice(0, 400); return o };
   const personSnap = p => { const o = {}; for (const k of ['ar', 'en', 'dob', 'pob', 'dobEn', 'pobEn', 'notes']) if (p[k] !== undefined) o[k] = p[k]; if (p.extra) o.extra = p.extra; return o };
-  const promoSnap = p => ({ name: p.name, type: p.type || '', level: p.level || '', session: p.session || null, start: p.start || '', end: p.end || '', place: p.place || '' });
+  const promoSnap = p => ({ name: p.name, type: p.type || '', level: p.level || '', session: (p.session === null || p.session === undefined || p.session === '') ? '' : String(p.session), start: p.start || '', end: p.end || '', place: p.place || '' });
 
   R('post', '/promotions/:id/issue-designed', 'issue', async (q, r) => {
     const promo = await C('promotions').findOne({ _id: q.params.id }); if (!promo) return bad(r, 'الدفعة غير موجودة', 404);

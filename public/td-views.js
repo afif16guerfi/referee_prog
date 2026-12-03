@@ -246,29 +246,50 @@
       <div class="tcgal tdgal tdlib">${list.map(b => assetCard(b, 'lib', u[b.id])).join('') || `<div class="em" style="grid-column:1/-1">${lib.length ? 'لا نتائج مطابقة' : 'المكتبة فارغة. ارفع أول شعار أو ختم.'}</div>`}</div>`);
   };
   act.libtab = b => { S.libTab = b.dataset.k; S.q = ''; S.cat = ''; TC.V.dz() };
-  /* ---------- مكتبة الخطوط المركزية ---------- */
-  const FCATS = [['', 'كل التصنيفات'], ['arabic', 'خطوط عربية'], ['french', 'خطوط فرنسية'], ['multi', 'خطوط متعددة اللغات'], ['formal', 'خطوط رسمية'], ['decorative', 'خطوط زخرفية']], FCAT = Object.fromEntries(FCATS);
+  /* ---------- إدارة الخطوط (المكتبة المركزية) ---------- */
+  const FCATS = [['', 'كل التصنيفات'], ...TD.FCATS], FCAT = Object.fromEntries(FCATS);
   const SMP_AR = 'شهادة مشاركة — أحمد بن محمد ١٢٣٤٥ — 0123456789', SMP_FR = 'Certificat de participation — Éric Élodie Çà ôù';
   SV.fonts = async () => {
     const qs = new URLSearchParams(); if (S.fq) qs.set('q', S.fq); if (S.fcat) qs.set('category', S.fcat);
     const r = await TC.api('GET', '/d/fonts?' + qs); S.fonts = null; const all = (await need.fonts(true)); const items = r.items;
     const fam = new Map(); for (const f of items) { if (!fam.has(f.family)) fam.set(f.family, []); fam.get(f.family).push(f) }
     const cards = [...fam.entries()].map(([name, fs]) => `<div class="card tdfont"><h4>${h(fs[0].displayName)} <small dir="ltr">${h(name)}</small></h4>${fs.map(f => `<div class="tdfrow"><div class="tdfprev" style="font-family:'${h(f.family)}';font-weight:${f.weight};font-style:${f.style}"><div dir="rtl" lang="ar">${SMP_AR}</div><div dir="ltr" lang="fr">${SMP_FR}</div></div><div class="tdfmeta"><span class="tcb">${f.weight}${f.style === 'italic' ? ' مائل' : ''}</span> <span class="tcb">${f.ext.toUpperCase()}</span> <span class="tcb ${f.category === 'arabic' || f.category === 'multi' ? 'ok' : ''}">${FCAT[f.category] || 'غير مصنف'}</span> <small>${TC.fmtBytes(f.size)}</small><br><small>${f.designs || f.issued ? `مستعمل في ${f.designs} تصميم و${f.issued} نسخة أرشيفية` : 'غير مستعمل'}</small><div class="ac">${B('تعديل', 'f-edit', '', `data-id="${f.id}"`)}${B('حذف', 'f-del', 'dg', `data-id="${f.id}"`)}</div></div></div>`).join('')}</div>`).join('');
-    const bi = TD.FONTS.map(f => `<tr><td data-l="الخط"><b>${h(f.n)}</b></td><td data-l="النوع">${f.ar ? 'عربي' : 'لاتيني'} · ${f.g ? 'Google Fonts' : 'خط نظام'}</td><td data-l="معاينة" style="font-family:${TD.fontCss(f.n).replace(/"/g, "'")};font-size:18px">${SMP_AR} — ${SMP_FR}</td></tr>`).join('');
+    const bc = S.fbcat || '', catName = c => (TD.FCATS.find(x => x[0] === c) || [])[1];
+    const bi = TD.FONTS.filter(f => !bc || (f.c || []).includes(bc)).map(f => `<tr data-fontrow="${h(f.n)}"><td data-l="الخط"><b dir="ltr">${h(f.n)}</b><br><small>${(f.c || []).map(catName).filter(Boolean).join(' · ')}</small></td><td data-l="النوع">${f.ar ? 'عربي' : 'لاتيني'} · ${f.g ? 'Google Fonts' : 'خط نظام'}</td><td data-l="معاينة" class="tdcat-prev" style="font-family:${TD.fontCss(f.n).replace(/"/g, "'")}">${SMP_AR} — ${SMP_FR}</td></tr>`).join('') || '<tr><td colspan="3" class="em">لا توجد خطوط مدمجة في هذا التصنيف. ارفع ملف خط من هذا النوع (مثل خط ثلث) إلى المكتبة.</td></tr>';
+    const chips = `<div class="tdfcat">${[['', 'الكل'], ...TD.FCATS].map(([k, t]) => `<button type="button" class="btn ${bc === k ? 'on' : ''}" data-td="f-bcat" data-k="${k}">${t}</button>`).join('')}</div>`;
+    const rsv = TD.RESERVED.map(r => { const have = TD.fonts.reserved(r.rx); return `<div class="tdrsv ${have.length ? 'ok' : ''}"><div><b dir="ltr">${h(r.title)}</b><br><small>${have.length ? '✓ مرفوع: ' + have.map(x => '<bdi>' + h(x) + '</bdi>').join('، ') : '⚠ غير مرفوع بعد — ' + h(r.hint) + ' لا يُستبدل بخط آخر ولا يُعرض خط بديل باسمه.'}</small></div>${B(have.length ? '＋ رفع وزن إضافي' : '⬆ رفع الملفات', 'f-up', 'pr', `data-pre="${r.key}"`)}</div>` }).join('');
     void all;
     TC.setV(`<div class="bar noprint">${B('+ رفع خط (TTF / OTF / WOFF / WOFF2)', 'f-up', 'pr')}<label>التصنيف<select data-tdc="f-fcat">${FCATS.map(([k, t]) => `<option value="${k}" ${S.fcat === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label style="flex:1">بحث بالاسم<input id="f_fq" value="${h(S.fq)}" data-tdi="f-fq" placeholder="اسم الخط…"></label></div>
+      <h4 style="margin:8px 0 2px">خطوط مطلوبة تُرفع يدويًا</h4>${rsv}
       <p class="tcnote">مكتبة مركزية: أضف الخط <b>مرة واحدة</b> فيتاح لكل التصاميم والدفعات. الخطوط المرفوعة تُحفظ في المشروع وتعمل دون اتصال، وتُحفظ نسخة منها مع كل شهادة صادرة فلا يتأثر الأرشيف بأي تغيير لاحق.</p>
       ${cards || `<div class="em">${S.fq || S.fcat ? 'لا نتائج مطابقة' : 'لم تُرفع خطوط بعد. ارفع أول خط (يُنصح برفع الخطوط العربية الرسمية التي تستعملها).'}</div>`}
-      <details class="card" style="margin-top:14px"><summary><b>الخطوط المدمجة (${TD.FONTS.length})</b> — تتطلب اتصالًا بالإنترنت وغير محفوظة في الأرشيف؛ يُنصح برفع نسخة من الخط المستعمل فعليًا</summary><div class="tw rtw"><table class="rt"><tr><th>الخط</th><th>النوع</th><th>معاينة</th></tr>${bi}</table></div></details>`);
+      <details class="card" style="margin-top:14px" ${bc ? 'open' : ''}><summary><b>الخطوط المدمجة (${TD.FONTS.length})</b> — من Google Fonts، تتطلب اتصالًا بالإنترنت وغير محفوظة في الأرشيف؛ يُنصح برفع نسخة من الخط المستعمل فعليًا</summary>${chips}<div class="tw rtw"><table class="rt"><tr><th>الخط</th><th>النوع</th><th>معاينة</th></tr>${bi}</table></div></details>`);
+    if ('IntersectionObserver' in window) { const io = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) { TD.fonts.link(en.target.dataset.fontrow); io.unobserve(en.target) } }), { rootMargin: '200px' }); document.querySelectorAll('[data-fontrow]').forEach(r => io.observe(r)) }
+    else document.querySelectorAll('[data-fontrow]').forEach(r => TD.fonts.link(r.dataset.fontrow));
   };
+  act['f-bcat'] = b => { S.fbcat = b.dataset.k; TC.V.fonts() };
   chg['f-fcat'] = b => { S.fcat = b.value; TC.V.fonts() };
   chg['f-fq'] = TC.debounce(b => { S.fq = b.value; const p = b.selectionStart; TC.V.fonts().then(() => { const i = $('#f_fq'); if (i) { i.focus(); i.setSelectionRange(p, p) } }) }, 350);
-  act['f-up'] = () => {
+  act['f-up'] = btn => {
+    const pre = btn && btn.dataset && btn.dataset.pre ? TD.RESERVED.find(r => r.key === btn.dataset.pre) : null;
     const m = TC.modal({
-      title: 'رفع خط جديد', html: `<div class="g2">${fld('ملف الخط (TTF / OTF / WOFF / WOFF2)', '<input type="file" id="fu_f" accept=".ttf,.otf,.woff,.woff2">')}${fld('اسم العرض (اختياري)', '<input id="fu_d" placeholder="مثال: خط الشهادات الرسمي">')}${fld('التصنيف', `<select id="fu_c"><option value="">تلقائي (حسب دعم اللغات)</option>${FCATS.slice(1).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>`)}</div><details><summary>خيارات متقدمة</summary><div class="g2">${fld('اسم العائلة (يُقرأ من الملف تلقائيًا)', '<input id="fu_n" placeholder="يُترك فارغًا للقراءة من الملف">')}${fld('الوزن', sel('fu_w', [['', 'تلقائي من الملف'], [300, '300 خفيف'], [400, '400 عادي'], [500, '500'], [600, '600'], [700, '700 عريض'], [800, '800'], [900, '900']], ''))}${fld('النمط', sel('fu_s', [['', 'تلقائي'], ['normal', 'عادي'], ['italic', 'مائل']], ''))}</div></details><div id="fu_prev" class="tcnote"></div><p class="tcnote">يُفحص الملف للتأكد أنه خط حقيقي، ويُمنع تكراره بالمحتوى. لإضافة الوزن العريض ارفع ملفه بالعائلة نفسها. تأكد من أن ترخيص الخط يسمح بالتضمين في المستندات.</p>`,
-      buttons: [{ t: 'رفع', cls: 'pr', fn: async () => { const f = $('#fu_f', m.el).files[0]; if (!f) { TC.toast('اختر ملف الخط'); return false } if (!/\.(ttf|otf|woff2?)$/i.test(f.name)) { TC.toast('المسموح TTF وOTF وWOFF وWOFF2 فقط'); return false } if (f.size > MAXF) { TC.toast('حجم الخط يتجاوز 10MB'); return false }
-        const body = { data: await fileB64(f), displayName: $('#fu_d', m.el).value, category: $('#fu_c', m.el).value, family: $('#fu_n', m.el).value }; if ($('#fu_w', m.el).value) body.weight = +$('#fu_w', m.el).value; if ($('#fu_s', m.el).value) body.style = $('#fu_s', m.el).value;
-        try { const r = await TC.api('POST', '/d/fonts', body); S.fonts = null; TD._fontDone = null; TC.toast(`تم رفع «${r.item.family}» (${r.item.weight}) — ${r.detected.ar ? 'يدعم العربية' : 'بلا عربية'}${r.detected.latin ? ' واللاتينية' : ''}`); TC.V.fonts() } catch (e) { err(e); return false } } }, { t: 'إلغاء' }]
+      title: pre ? 'رفع ملفات ' + pre.title : 'رفع خط جديد', html: `<div class="g2">${fld('ملف الخط (TTF / OTF / WOFF / WOFF2) — يمكن اختيار عدة ملفات دفعة واحدة', '<input type="file" id="fu_f" accept=".ttf,.otf,.woff,.woff2" multiple>')}${fld('اسم العرض (اختياري)', `<input id="fu_d" placeholder="مثال: خط الشهادات الرسمي" value="${pre ? h(pre.key === 'sultan' ? 'Sultan' : 'Khalid Art') : ''}">`)}${fld('التصنيف', `<select id="fu_c"><option value="">تلقائي (حسب دعم اللغات)</option>${FCATS.slice(1).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>`)}</div><details><summary>خيارات متقدمة</summary><div class="g2">${fld('اسم العائلة (يُقرأ من الملف تلقائيًا)', '<input id="fu_n" placeholder="يُترك فارغًا للقراءة من الملف">')}${fld('الوزن (للملف الواحد فقط)', sel('fu_w', [['', 'تلقائي من الملف'], ...TD.WEIGHTS.map(w => [w[0], w[0] + ' ' + w[1]])], ''))}${fld('النمط', sel('fu_s', [['', 'تلقائي'], ['normal', 'عادي'], ['italic', 'مائل']], ''))}</div></details><div id="fu_prev" class="tcnote">${pre ? h(pre.hint) : ''}</div><p class="tcnote">يُفحص كل ملف للتأكد أنه خط حقيقي، ويُمنع تكراره بالمحتوى. الوزن يُقرأ من الملف (Regular / Medium / SemiBold / Bold / ExtraBold / Black). تأكد من أن ترخيص الخط يسمح بالتضمين في المستندات.</p>`,
+      buttons: [{ t: 'رفع', cls: 'pr', fn: async () => {
+        const files = [...$('#fu_f', m.el).files]; if (!files.length) { TC.toast('اختر ملف الخط'); return false }
+        for (const f of files) { if (!/\.(ttf|otf|woff2?)$/i.test(f.name)) { TC.toast('المسموح TTF وOTF وWOFF وWOFF2 فقط: ' + f.name); return false } if (f.size > MAXF) { TC.toast('حجم الخط يتجاوز 10MB: ' + f.name); return false } }
+        const one = files.length === 1, okL = [], bad = [], pr = TC.progress(`رفع ${files.length} ملف…`);
+        try {
+          for (const f of files) {
+            const body = { data: await fileB64(f), displayName: $('#fu_d', m.el).value, category: $('#fu_c', m.el).value, family: $('#fu_n', m.el).value };
+            if (one && $('#fu_w', m.el).value) body.weight = +$('#fu_w', m.el).value; if ($('#fu_s', m.el).value) body.style = $('#fu_s', m.el).value;
+            try { const r = await TC.api('POST', '/d/fonts', body); okL.push(`${r.item.family} ${r.item.weight}${r.detected.ar ? ' ✓عربي' : ' (بلا عربية)'}`) } catch (e) { bad.push(f.name + ': ' + e.message) }
+          }
+        } finally { pr.close() }
+        S.fonts = null; TD._fontDone = null;
+        if (!okL.length) { TC.toast(bad[0] || 'تعذر رفع الخط'); return false }
+        TC.toast(`تم رفع ${okL.length} من ${files.length}` + (bad.length ? ` — تعذر ${bad.length}` : '')); if (bad.length) TC.modal({ title: 'ملفات لم تُرفع', html: `<ul class="tcnote">${bad.map(x => `<li>${h(x)}</li>`).join('')}</ul>` });
+        TC.V.fonts();
+      } }, { t: 'إلغاء' }]
     });
   };
   act['f-edit'] = b => {

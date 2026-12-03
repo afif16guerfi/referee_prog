@@ -54,7 +54,8 @@
       <aside class="tdl" id="ed_left"><div class="tdtools"><b>إضافة</b>
         <button class="btn" data-ed="addtext">＋ مربع نص</button>
         <select id="ed_shape"><option value="">＋ شكل هندسي…</option>${Object.entries(SHAPE_LBL).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
-        <button class="btn" data-ed="addimg">＋ شعار / ختم / صورة</button></div>
+        <button class="btn" data-ed="addimg">＋ شعار / ختم / صورة</button>
+        <label class="ck" title="نص سفلي اختياري يظهر أسفل الشهادة (قابل للتعديل والتحريك)"><input type="checkbox" id="ed_ft"> 🔻 نص سفلي</label></div>
         <div class="tdlh"><b>الطبقات</b><span class="tcb" id="ed_cnt"></span></div><div id="ed_layers" class="tdlayers"></div>
         <div class="tdbar"><button class="btn" data-ed="group" title="Ctrl+G">تجميع</button><button class="btn" data-ed="ungroup" title="Ctrl+Shift+G">فك</button><button class="btn" data-ed="dup" title="Ctrl+D">تكرار</button><button class="btn dg" data-ed="del" title="Delete">حذف</button></div></aside>
       <div class="tdwork"><canvas id="ed_rt" class="tdrt"></canvas><canvas id="ed_rl" class="tdrl"></canvas><div class="tdcorner"></div>
@@ -63,12 +64,15 @@
     document.body.appendChild(root); document.body.style.overflow = 'hidden';
     root.addEventListener('click', onClick); root.addEventListener('change', onChange);
     $('#ed_name').oninput = e => { E.design.name = e.target.value; dirty() };
+    $('#ed_ft').onchange = e => toggleFooter(e.target.checked);
     $('#ed_snap').onchange = e => { E.snap = e.target.checked }; $('#ed_gd').onchange = e => { E.showGuides = e.target.checked; syncOverlay() };
     $('#ed_shape').onchange = e => { if (e.target.value) { addShape(e.target.value); e.target.value = '' } };
     $('#ed_person').onchange = async e => { E.person = S.edPerson = e.target.value; await refreshValues(); redraw(); syncProps() };
-    $('#ed_promo').onchange = async e => { E.promo = S.edPromo = e.target.value; await refreshValues(); redraw(); syncProps() };
+    $('#ed_promo').onchange = async e => { E.promo = S.edPromo = e.target.value; E.autoPromoOn = false; await refreshValues(); redraw(); syncProps() };
     const vp = $('#ed_vp'); vp.addEventListener('scroll', rulers); vp.addEventListener('wheel', onWheel, { passive: false });
-    const ov = $('#ed_ov'); ov.addEventListener('pointerdown', onDown); ov.addEventListener('pointermove', e => { const p = toDoc(e); $('#ed_pos').textContent = `X ${Math.round(p.x)} · Y ${Math.round(p.y)}` });
+    const ov = $('#ed_ov'); ov.addEventListener('pointerdown', onDown); ov.addEventListener('pointermove', e => { const p = toDoc(e); $('#ed_pos').textContent = `X ${Math.round(p.x)} · Y ${Math.round(p.y)}`; hoverAt(e, p) });
+    ov.addEventListener('pointerleave', () => { if (E && E.hov) { E.hov = ''; syncOverlay() } });
+    ov.addEventListener('click', e => { const x = e.target.closest && e.target.closest('[data-x]'); if (!x) return; e.preventDefault(); e.stopPropagation(); const fr = x.closest('.tdfr'); if (fr && fr.dataset.id) delOne(fr.dataset.id) });
     $('#ed_rt').addEventListener('pointerdown', e => startGuide(e, 'h')); $('#ed_rl').addEventListener('pointerdown', e => startGuide(e, 'v'));
     document.addEventListener('keydown', onKey); document.addEventListener('keyup', onKeyUp); window.addEventListener('resize', onResize); window.addEventListener('beforeunload', onBeforeUnload);
     $('#ed_dim').textContent = `${E.doc.w}×${E.doc.h}px · ${Math.round(E.doc.w / MM)}×${Math.round(E.doc.h / MM)}mm`;
@@ -84,7 +88,15 @@
   }
 
   /* ---------- القيم والتحضير والرسم ---------- */
+  /* عند اختيار شخص دون دفعة (أو بدفعة لا ينتمي إليها) تُجلب دفعته تلقائيًا فتُملأ متغيراتها دون إدخال يدوي */
+  function autoPromo() {
+    const ids = p => (p && p.personIds) || [], cur = E.promoList.find(p => p.id === E.promo);
+    if (cur && ids(cur).includes(E.person)) return;
+    const mine = E.promoList.filter(p => ids(p).includes(E.person));
+    if (mine.length) { E.promo = S.edPromo = mine[0].id; const sel = $('#ed_promo'); if (sel) sel.value = E.promo }
+  }
   async function refreshValues() {
+    if (E.person && (!E.promo || E.autoPromoOn !== false)) autoPromo();
     const person = E.personList.find(p => p.id === E.person), promo = E.promoList.find(p => p.id === E.promo);
     E.ctx = await TD.ctx(person, promo, TC.today(), '#' + 'ـ'.repeat(0) + '001'.replace(/^/, ''));
     E.ctx.issue.number = S.edNumber || '';
@@ -100,7 +112,7 @@
     const bad = E.warnings.filter(w => w.kind === 'overflow' || w.kind === 'unknown' || w.kind === 'image').length, info = E.warnings.filter(w => w.kind === 'empty').length;
     const wb = $('#ed_warn'); wb.textContent = bad ? `⚠ ${bad} تنبيه` : info ? `ℹ ${info} قيمة فارغة` : '✓ لا تنبيهات'; wb.className = 'tcb ' + (bad ? 'bad' : info ? '' : 'ok'); syncOverlay();
   }
-  const syncAll = () => { syncLayers(); syncProps(); syncOverlay() };
+  const syncAll = () => { syncLayers(); syncProps(); syncOverlay(); syncFooterBtn() };
 
   /* ---------- التاريخ (تراجع/إعادة) ---------- */
   const snapJson = () => JSON.stringify({ items: E.doc.items, guides: E.doc.guides });
@@ -137,13 +149,26 @@
     const bad = new Set(E.warnings.filter(w => w.kind === 'overflow').map(w => w.id));
     for (const it of E.doc.items) {
       if (it.hidden) continue; const s = E.sel.has(it.id);
-      if (!s && !bad.has(it.id)) continue;
-      const one = E.sel.size === 1 && s && !it.locked;
-      html += `<div class="tdfr ${s ? 'sel' : ''} ${bad.has(it.id) ? 'over' : ''} ${it.locked ? 'lk' : ''}" data-id="${it.id}" style="left:${it.x * z}px;top:${it.y * z}px;width:${it.w * z}px;height:${it.h * z}px;transform:rotate(${it.rot}deg)">${one ? HND.map(([sx, sy, c]) => `<b class="tdh" data-h="${sx},${sy}" style="left:${(sx + 1) * 50}%;top:${(sy + 1) * 50}%;cursor:${c}-resize"></b>`).join('') + '<b class="tdrot" data-h="rot"></b>' : ''}${it.locked && s ? '<em>🔒</em>' : ''}</div>`;
+      const hv = !s && E.hov === it.id;
+      if (!s && !bad.has(it.id) && !hv) continue;
+      const one = E.sel.size === 1 && s && !it.locked, showX = !it.locked && ((E.sel.size === 1 && s) || hv);
+      html += `<div class="tdfr ${s ? 'sel' : ''} ${hv ? 'hov' : ''} ${bad.has(it.id) ? 'over' : ''} ${it.locked ? 'lk' : ''}" data-id="${it.id}" style="left:${it.x * z}px;top:${it.y * z}px;width:${it.w * z}px;height:${it.h * z}px;transform:rotate(${it.rot}deg)">${showX ? '<b class="tdx" data-x="1" role="button" aria-label="حذف العنصر" title="حذف هذا العنصر">×</b>' : ''}${one ? HND.map(([sx, sy, c]) => `<b class="tdh" data-h="${sx},${sy}" style="left:${(sx + 1) * 50}%;top:${(sy + 1) * 50}%;cursor:${c}-resize"></b>`).join('') + '<b class="tdrot" data-h="rot"></b>' : ''}${it.locked && s ? '<em>🔒</em>' : ''}</div>`;
     }
     html += '<div id="ed_snapl"></div><div id="ed_marq" class="tdmq" style="display:none"></div>'; ov.innerHTML = html;
     if (E.sel.size > 1) { const b = aabb(selItems()); ov.insertAdjacentHTML('beforeend', `<div class="tdfr sel multi" style="left:${b.x0 * z}px;top:${b.y0 * z}px;width:${b.w * z}px;height:${b.h * z}px;pointer-events:none"></div>`) }
     rulers();
+  }
+  /* إطار التمرير (ماوس/قلم فقط) ليظهر × على العنصر تحت المؤشر دون تحديده */
+  function hoverAt(e, p) {
+    if (!E || drag || E.clean || e.pointerType === 'touch') return;
+    if (e.target.dataset && (e.target.dataset.x || e.target.dataset.h)) return;
+    let top = ''; for (let i = E.doc.items.length - 1; i >= 0; i--) { const it = E.doc.items[i]; if (!it.hidden && !it.locked && hit(p.x, p.y, it)) { top = it.id; break } }
+    if (top !== (E.hov || '')) { E.hov = top; syncOverlay() }
+  }
+  /* حذف عنصر واحد بعينه (علامة ×) — قابل للتراجع Ctrl+Z */
+  function delOne(id) {
+    const it = byId(id); if (!it) return; if (it.locked) { TC.toast('العنصر مقفل: افتح القفل أولًا'); return }
+    E.doc.items = E.doc.items.filter(i => i.id !== id); E.sel.delete(id); E.hov = ''; commit(); redraw(); syncAll();
   }
   function setSel(ids, add) { if (!add) E.sel = new Set(); for (const i of ids) { if (add && E.sel.has(i)) E.sel.delete(i); else E.sel.add(i) } syncAll() }
   const groupOf = it => it.gid ? E.doc.items.filter(x => x.gid === it.gid).map(x => x.id) : [it.id];
@@ -152,6 +177,7 @@
     if (e.button === 2) return; const ov = $('#ed_ov');
     if (E.panning || e.button === 1) { startPan(e); return }
     const t = e.target, p = toDoc(e);
+    if (t.dataset && t.dataset.x) { e.preventDefault(); e.stopPropagation(); return }   // الحذف يتم عند النقر (click) فلا يتحرك شيء ولا يُحذف عنصر آخر
     if (t.dataset && t.dataset.g) { startGuideMove(e, t.dataset.g, +t.dataset.i); return }
     const g = t.closest && t.closest('.tdg'); if (g) { startGuideMove(e, g.dataset.g, +g.dataset.i); return }
     if (t.dataset && t.dataset.h) { startHandle(e, t.dataset.h); return }
@@ -269,6 +295,21 @@
   const place = () => { const vp = $('#ed_vp'), cx = (vp.scrollLeft + vp.clientWidth / 2 - PAD) / E.zoom, cy = (vp.scrollTop + vp.clientHeight / 2 - PAD) / E.zoom; return { x: Math.min(E.doc.w - 50, Math.max(50, cx)), y: Math.min(E.doc.h - 30, Math.max(30, cy)) } };
   function addItem(it) { E.doc.items.push(it); E.sel = new Set([it.id]); commit(); redraw(); syncAll() }
   function addText() { const p = place(), it = mkText(0, 0); it.x = Math.round(p.x - it.w / 2); it.y = Math.round(p.y - it.h / 2); addItem(it); setTimeout(() => { const t = $('#ed_te'); if (t) { t.focus(); const r = document.createRange(); r.selectNodeContents(t); getSelection().removeAllRanges(); getSelection().addRange(r) } }, 50) }
+  /* ---------- النص السفلي الاختياري: عنصر نص عادي بدور footer؛ التعطيل يخفيه (hidden) فتبقى إعداداته ويُحفظ كل ذلك مع التصميم ---------- */
+  const FOOT_TXT = 'Stage entraineur FAF 1 - S2';
+  const footItem = () => E.doc.items.find(i => i.role === 'footer');
+  function syncFooterBtn() { const c = $('#ed_ft'); if (!c || !E) return; const f = footItem(); c.checked = !!(f && !f.hidden) }
+  function toggleFooter(on) {
+    let it = footItem();
+    if (on) {
+      if (!it) {
+        it = mkText(0, 0); it.role = 'footer'; it.name = 'النص السفلي'; it.runs = [{ t: 't', s: FOOT_TXT }]; it.st = { f: 'Cairo', z: 22, w: 500, i: false, u: false, c: '#000000' }; it.dir = 'ltr'; it.align = 'center';
+        it.w = Math.round(E.doc.w * 0.7); it.h = 44; it.x = Math.round((E.doc.w - it.w) / 2); it.y = Math.round(E.doc.h - it.h - 26); E.doc.items.push(it);
+      } else it.hidden = false;
+      E.sel = new Set([it.id]);
+    } else if (it) { it.hidden = true; E.sel.delete(it.id) }
+    commit(); prepare().then(redraw); redraw(); syncAll();
+  }
   function addShape(s) { const p = place(), it = mkShape(s, 0, 0); it.x = Math.round(p.x - it.w / 2); it.y = Math.round(p.y - it.h / 2); addItem(it) }
   async function addImage(lib) { const p = place(); E.env.lib = TD.libMap(); const it = mkImage(lib, p.x, p.y); await TD.prepare({ items: [it] }, E.env); addItem(it) }
   function del() { const ids = new Set(selItems().filter(i => !i.locked).map(i => i.id)); if (!ids.size) { if (E.sel.size) TC.toast('العناصر المحددة مقفلة'); return } E.doc.items = E.doc.items.filter(i => !ids.has(i.id)); E.sel = new Set(); commit(); redraw(); syncAll() }
@@ -362,19 +403,24 @@
     } else html += `<label class="tdn">الشفافية %<input type="number" min="0" max="100" data-k="op" value="${Math.round(s[0].op * 100)}"></label>${chk('locked', s.every(i => i.locked), 'قفل الكل')}`;
     box.innerHTML = html; if (single && it.type === 'text') initEditor(it);
   }
-  const FONTS_OPT = () => TD.fonts.names().map(n => [n, TD.fonts.label(n)]);
+  const fontOpts = cur => {
+    const gs = TD.fonts.groups(), all = new Set(gs.flatMap(g => g.items)); let html = '';
+    if (cur && !all.has(cur)) html += `<option value="${h(cur)}" selected>⚠ ${h(cur)} (غير موجود في المكتبة)</option>`;
+    for (const g of gs) html += `<optgroup label="${h(g.label)}">${g.items.map(n => `<option value="${h(n)}" ${n === cur ? 'selected' : ''}>${h(TD.fonts.label(n))}</option>`).join('')}</optgroup>`;
+    return html;
+  };
   function textProps(it) {
     const st = { ...TD.BASE, ...it.st }, vars = S.vars;
-    return `<h4>النص</h4><div id="ed_tb" class="tdtb"><select id="ed_ff" title="الخط">${opt(FONTS_OPT(), st.f)}</select><input id="ed_fs" type="number" min="4" max="600" value="${st.z}" title="حجم الخط"><select id="ed_fw" title="الوزن">${opt(TD.WEIGHTS, st.w)}</select><input id="ed_fc" type="color" value="${st.c}" title="لون الخط">
+    return `${it.role === 'footer' ? '<p class="tcnote">🔻 النص السفلي الاختياري: عطّله من خانة «نص سفلي» أعلى المحرر. يمكنك تعديل نصه وخطه ولونه وموضعه وسحبه بحرية، وإدراج متغيرات الدفعة فيه.</p>' : ''}<h4>النص</h4><div id="ed_tb" class="tdtb"><select id="ed_ff" title="الخط">${fontOpts(st.f)}</select><input id="ed_fs" type="number" min="4" max="600" value="${st.z}" title="حجم الخط"><select id="ed_fw" title="الوزن">${opt(TD.WEIGHTS, st.w)}</select><input id="ed_fc" type="color" value="${st.c}" title="لون الخط">
       <button class="btn" data-t="b" title="عريض"><b>B</b></button><button class="btn" data-t="i" title="مائل"><i>I</i></button><button class="btn" data-t="u" title="تسطير"><u>U</u></button><input id="ed_bg" type="color" value="${st.bg || '#ffff00'}" title="تظليل النص"><button class="btn" data-t="bg" title="تطبيق/إزالة التظليل">🖍</button>
       <label title="تباعد الحروف">↔<input id="ed_ls" type="number" step="0.5" value="${st.ls || 0}" style="width:54px"></label></div>
       <select id="ed_var"><option value="">＋ إدراج متغير…</option>${vars.map(v => `<option value="${h(v.key)}">${h(v.label)} — {{${h(v.key)}}}</option>`).join('')}</select>
-      <div id="ed_te" class="tdte" contenteditable="true" dir="${it.dir}" spellcheck="false" style="text-align:${it.align === 'justify' ? 'justify' : it.align}"></div>
+      <div id="ed_te" class="tdte" contenteditable="true" dir="${it.dir}" spellcheck="false" enterkeyhint="enter" inputmode="text" autocapitalize="off" autocorrect="off" role="textbox" aria-multiline="true" style="text-align:${it.align === 'justify' ? 'justify' : it.align}"></div>
       <p class="tcnote">حدّد جزءًا من النص لتغيير تنسيقه وحده؛ دون تحديد يُطبَّق التنسيق على النص كله. المتغير يحتفظ بتنسيقه عند استبداله بالبيانات.</p>
       <div class="tdbtns"><button class="btn ${it.align === 'right' ? 'pr' : ''}" data-p="align" data-v="right">يمين</button><button class="btn ${it.align === 'center' ? 'pr' : ''}" data-p="align" data-v="center">وسط</button><button class="btn ${it.align === 'left' ? 'pr' : ''}" data-p="align" data-v="left">يسار</button><button class="btn ${it.align === 'justify' ? 'pr' : ''}" data-p="align" data-v="justify">ضبط</button></div>
       <div class="tdbtns"><button class="btn ${it.valign === 'top' ? 'pr' : ''}" data-p="valign" data-v="top">أعلى</button><button class="btn ${it.valign === 'middle' ? 'pr' : ''}" data-p="valign" data-v="middle">وسط</button><button class="btn ${it.valign === 'bottom' ? 'pr' : ''}" data-p="valign" data-v="bottom">أسفل</button><button class="btn ${it.dir === 'rtl' ? 'pr' : ''}" data-p="dir" data-v="rtl">RTL</button><button class="btn ${it.dir === 'ltr' ? 'pr' : ''}" data-p="dir" data-v="ltr">LTR</button></div>
       <div class="tdg4">${num('lh', it.lh, { l: 'ارتفاع السطر', step: .05, min: .6, max: 4 })}${num('ws', it.ws, { l: 'تباعد الكلمات', step: .5 })}${num('pad', it.pad, { l: 'هامش داخلي', min: 0 })}${num('parSp', it.parSp, { l: 'بين الفقرات', min: 0 })}</div>
-      ${chk('wrap', it.wrap, 'التفاف النص')} <label class="tdn">عند تجاوز المساحة<select data-k="fit">${opt([['shrink', 'تصغير الخط تلقائيًا ثم تنبيه'], ['none', 'تنبيه فقط']], it.fit)}</select></label>
+      ${chk('wrap', it.wrap, 'التفاف النص')} ${chk('hideEmpty', it.hideEmpty, 'إخفاء المربع كله إن كان أحد متغيراته فارغًا (مثل رقم التجمع غير المُدخل)')} <label class="tdn">عند تجاوز المساحة<select data-k="fit">${opt([['shrink', 'تصغير الخط تلقائيًا ثم تنبيه'], ['none', 'تنبيه فقط']], it.fit)}</select></label>
       <div class="tdg4">${colorIn('bgc', it.bgc || '#ffffff', 'خلفية المربع')}${num('bga', Math.round(it.bga * 100), { l: 'شفافية الخلفية %', min: 0, max: 100 })}</div>${chk('hasbg', !!it.bgc, 'تفعيل خلفية المربع')}`;
   }
   function shapeProps(it) {
@@ -408,7 +454,16 @@
     te.style.cssText += ';' + cssOf(base).replace(/text-decoration:[^;]*;?/, '');
     te.innerHTML = (it.runs || []).map(r => { if (r.t === 'n') return '\n'; const st = cssOf(runStyle(r)); if (r.t === 'v') return `<span class="tdchip" data-k="${h(r.k)}" contenteditable="false" style="${st}">{{${h(r.k)}}}</span>`; return `<span style="${st}">${h(r.s).replace(/\n/g, '\n')}</span>` }).join('') + '​';
     te.addEventListener('input', () => commitText(it)); te.addEventListener('blur', saveRange); te.addEventListener('keyup', saveRange); te.addEventListener('mouseup', saveRange);
-    te.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); const sel = getSelection(), r = sel.getRangeAt(0); r.deleteContents(); const n = document.createTextNode('\n'); r.insertNode(n); if (!n.nextSibling || (n.nextSibling.nodeType === 3 && !n.nextSibling.data.replace(/​/g, ''))) { n.parentNode.insertBefore(document.createTextNode('​'), n.nextSibling) } r.setStartAfter(n); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); commitText(it) } });
+    /* Enter = سطر جديد داخل المربع نفسه: لا يرسل نموذجًا ولا ينقل التركيز ولا يحفظ. beforeinput يغطي لوحات Android؛ keydown احتياط للمتصفحات القديمة */
+    const newLine = () => {
+      const sel = getSelection(); if (!sel.rangeCount || !te.contains(sel.anchorNode)) return; const r = sel.getRangeAt(0); r.deleteContents();
+      const n = document.createTextNode('\n'); r.insertNode(n); const nx = n.nextSibling;
+      if (!nx || (nx.nodeType === 3 && !nx.data.replace(/\u200b/g, ''))) n.parentNode.insertBefore(document.createTextNode('\u200b'), nx);
+      r.setStartAfter(n); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); commitText(it);
+    };
+    const hasBI = 'onbeforeinput' in te;
+    te.addEventListener('beforeinput', ev => { if (ev.inputType === 'insertParagraph' || ev.inputType === 'insertLineBreak') { ev.preventDefault(); newLine() } });
+    te.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !hasBI) { ev.preventDefault(); newLine() } if (ev.key === 'Enter') ev.stopPropagation() });
     te.addEventListener('paste', ev => { ev.preventDefault(); const t = (ev.clipboardData || window.clipboardData).getData('text/plain'); document.execCommand('insertText', false, t) });
     const tb = $('#ed_tb');
     const stop = ev => { if (ev.target.tagName === 'BUTTON') ev.preventDefault() }; tb.addEventListener('mousedown', stop);
@@ -426,7 +481,7 @@
   const rgbHex = c => { const m = String(c).match(/\d+(\.\d+)?/g); if (!m || m.length < 3 || (m[3] !== undefined && +m[3] === 0)) return ''; return '#' + m.slice(0, 3).map(x => (+x | 0).toString(16).padStart(2, '0')).join('') };
   /* تطبيق تنسيق: على الجزء المحدد إن وُجد وإلا على النص كله (الأساس) */
   function applySt(patch) {
-    const it = selItems()[0]; if (!it) return; const te = $('#ed_te'), r = E.rng;
+    const it = selItems()[0]; if (!it) return; const te = $('#ed_te'), r = E.rng; if (patch.f) TD.fonts.link(patch.f);
     if (r && !r.collapsed && te.contains(r.commonAncestorContainer)) {
       const sp = document.createElement('span'); sp.style.cssText = cssOf(patch).replace(/;?$/, ''); const frag = r.extractContents(); sp.appendChild(frag); r.insertNode(sp);
       const rr = document.createRange(); rr.selectNodeContents(sp); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(rr); E.rng = rr.cloneRange();
@@ -435,7 +490,8 @@
     } else {
       it.st = { ...it.st, ...patch }; if (patch.bg === '') delete it.st.bg;
       for (const r2 of it.runs) for (const k of Object.keys(patch)) delete r2[k];
-      commit(); redraw(); syncProps();
+      if (patch.f) TD.fonts.link(patch.f);
+      commit(); redraw(); syncProps(); if (patch.f || patch.w) prepare().then(redraw);
     }
   }
   function insertVar(it, key) {

@@ -39,7 +39,8 @@ function normDate(v) {
   return s;
 }
 const normLevel = v => { const s = S(v, 40); const m = s.match(/^(?:faf)?\s*[-_]?\s*(\d)$/i); return m ? 'FAF ' + m[1] : s.replace(/^faf\s*(\d)$/i, 'FAF $1'); };
-const normSession = v => { const n = parseInt(v, 10); return n >= 1 && n <= 30 ? n : null; };
+/* رقم التجمع: اختياري وبأي صيغة (1 · الأول · «التجمع الثاني»…). تُحفظ القيمة كما أدخلها المستخدم؛ الأرقام القديمة تبقى صالحة */
+const normSession = v => { if (v === null || v === undefined) return null; const s = S(String(v).replace(/[\u0000-\u001f]/g, ' '), 60); return s ? s : null; };
 const ddmmyyyy = iso => iso.slice(8, 10) + iso.slice(5, 7) + iso.slice(0, 4);
 const fmtNo = (iso, seq) => ddmmyyyy(iso) + '/' + String(seq).padStart(3, '0');
 /* إزالة المفاتيح الخطرة (تبدأ بـ $ أو تحوي نقطة) من كائنات تُخزَّن كما هي، مع تحديد العمق والحجم */
@@ -278,7 +279,7 @@ module.exports = function mountTechnical(app, { auth, W }) {
   function cleanPromo(b) {
     return { name: S(b.name, 120), type: S(b.type, 120), level: normLevel(b.level), session: normSession(b.session), start: normDate(b.start), end: normDate(b.end), place: S(b.place, 100), notes: S(b.notes, 400) };
   }
-  const pubPromo = (p, extra) => ({ id: p._id, name: p.name, type: p.type, level: p.level, session: p.session, start: p.start, end: p.end, place: p.place, notes: p.notes, createdAt: p.createdAt, count: (p.personIds || []).length, locked: !!p.locked, lockedAt: p.lockedAt || null, lockedBy: p.lockedBy || '', designs: { participation: (p.designs && p.designs.participation) || '', federal: (p.designs && p.designs.federal) || '' }, ...(extra || {}) });
+  const pubPromo = (p, extra) => ({ id: p._id, name: p.name, type: p.type, level: p.level, session: p.session, start: p.start, end: p.end, place: p.place, notes: p.notes, createdAt: p.createdAt, count: (p.personIds || []).length, personIds: p.personIds || [], locked: !!p.locked, lockedAt: p.lockedAt || null, lockedBy: p.lockedBy || '', designs: { participation: (p.designs && p.designs.participation) || '', federal: (p.designs && p.designs.federal) || '' }, ...(extra || {}) });
   function checkPromo(p) {
     if (!p.name) return 'اسم الدفعة مطلوب';
     if (p.start && !isIso(p.start)) return 'تاريخ البداية غير صالح';
