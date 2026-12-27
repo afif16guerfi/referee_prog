@@ -1,5 +1,6 @@
 /* ===== البرمجة انطلاقًا من صورة: POST /api/schedule/analyze =====
-   الخادم وحده يتصل بخدمة الرؤية (Anthropic)، والمفتاح في متغير البيئة ANTHROPIC_API_KEY ولا يصل إلى المتصفح.
+   الخادم وحده يتصل بخدمة الرؤية، والمفتاح في متغير بيئة ولا يصل إلى المتصفح:
+   GEMINI_API_KEY (Google، له مستوى مجاني، وله الأولوية) أو ANTHROPIC_API_KEY (Claude). GEMINI_MODEL اختياري.
    هذا المسار لا يكتب شيئًا في قاعدة البيانات: يعيد المقابلات المستخرجة للمراجعة فقط.
    متغيرات اختيارية: OCR_MODEL ، OCR_MAX_PARALLEL (الافتراضي 3) */
 const TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
@@ -34,6 +35,27 @@ function prompt(c) {
     + '<context>' + JSON.stringify(c) + '</context>';
 }
 
+/* طلب المزوّد المتاح: العنوان والترويسات والجسم، وطريقة قراءة النص من الرد */
+function provider(type, data, text) {
+  const g = process.env.GEMINI_API_KEY, a = process.env.ANTHROPIC_API_KEY;
+  if (g) return {
+    url: 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(process.env.GEMINI_MODEL || 'gemini-3.8-flash') + ':generateContent',
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': g },
+    body: { contents: [{ parts: [{ inline_data: { mime_type: type, data } }, { text }] }], generationConfig: { responseMimeType: 'application/json', responseJsonSchema: SCHEMA } },
+    badKey: [400, 401, 403],
+    read: j => { const c = (j.candidates || [])[0] || {}; return { cut: c.finishReason === 'MAX_TOKENS', text: ((c.content || {}).parts || []).filter(p => !p.thought).map(p => p.text || '').join('') }; },
+  };
+  if (a) return {
+    url: 'https://api.anthropic.com/v1/messages',
+    headers: { 'content-type': 'application/json', 'x-api-key': a, 'anthropic-version': '2023-06-01' },
+    body: { model: process.env.OCR_MODEL || 'claude-sonnet-5-6', max_tokens: 16000, output_config: { format: { type: 'json_schema', schema: SCHEMA } },
+      messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: type, data } }, { type: 'text', text }] }] },
+    badKey: [401, 403],
+    read: j => ({ cut: j.stop_reason === 'max_tokens', text: (j.content || []).filter(p => p.type === 'text').map(p => p.text).join('') }),
+  };
+  return null;
+}
+
 /* تنظيف ناتج النموذج: لا يُوثق بشيء منه قبل التحقق */
 function normalize(out, c) {
   const known = (v, L) => (L.includes(clean(v)) ? clean(v) : '');
@@ -55,8 +77,7 @@ module.exports = (app, { auth, W }) => {
   const MAX = Math.max(1, parseInt(process.env.OCR_MAX_PARALLEL, 10) || 3);
   app.post('/api/schedule/analyze', auth, W(async (q, r) => {
     const fail = (s, error) => r.status(s).json({ error });
-    const key = process.env.ANTHROPIC_API_KEY;
-    if (!key) return fail(503, 'خدمة تحليل الصور غير مفعّلة: أضف المتغير ANTHROPIC_API_KEY في إعدادات الخادم.');
+    if (!process.env.GEMINI_API_KEY && !process.env.ANTHROPIC_API_KEY) return fail(503, 'خدمة تحليل الصور غير مفعّلة: أضف المتغير GEMINI_API_KEY (مجاني) أو ANTHROPIC_API_KEY في إعدادات الخادم.');
     const b = q.body || {}, data = String(b.image || ''), type = String(b.type || '');
     if (!TYPES.includes(type) || !data || !/^[A-Za-z0-9+/]+=*$/.test(data)) return fail(400, 'ملف الصورة غير صالح (المقبول: JPG أو PNG أو WEBP).');
     if (data.length > MAX_B64) return fail(413, 'حجم الصورة كبير جدًا.');
@@ -65,31 +86,25 @@ module.exports = (app, { auth, W }) => {
     const c = { season: clean(x.season), competition: clean(x.competition), from: clean(x.from, 10), to: clean(x.to, 10), teams: list(x.teams), stadiums: list(x.stadiums) };
     running++;
     try {
+      const P = provider(type, data, prompt(c));
       let res, j;
       try {
-        res = await fetch('https://api.anthropic.com/v1/messages', {
-          method: 'POST',
-          signal: AbortSignal.timeout(120000),
-          headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-          body: JSON.stringify({
-            model: process.env.OCR_MODEL || 'claude-sonnet-5-6',
-            max_tokens: 16000,
-            output_config: { format: { type: 'json_schema', schema: SCHEMA } },
-            messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: type, data } }, { type: 'text', text: prompt(c) }] }],
-          }),
-        });
+        res = await fetch(P.url, { method: 'POST', signal: AbortSignal.timeout(120000), headers: P.headers, body: JSON.stringify(P.body) });
         j = await res.json();
       } catch (e) {
         console.error('OCR network:', e.message);
         return fail(504, 'تعذر الاتصال بخدمة التحليل أو انتهت المهلة. أعد المحاولة.');
       }
       if (!res.ok) {
-        console.error('OCR API', res.status, j && j.error && j.error.message);
-        return fail(502, res.status === 401 ? 'مفتاح خدمة التحليل غير صحيح.' : res.status === 429 || res.status === 529 ? 'خدمة التحليل مشغولة حاليًا. أعد المحاولة بعد قليل.' : 'رفضت خدمة التحليل الطلب (رمز ' + res.status + ').');
+        const why = (j && j.error && j.error.message) || '';
+        console.error('OCR API', res.status, why);
+        const key = P.badKey.includes(res.status) && (res.status !== 400 || /api.?key/i.test(why));
+        return fail(502, key ? 'مفتاح خدمة التحليل غير صحيح أو غير مسموح به.' : res.status === 429 ? 'بلغت حد الاستعمال المسموح حاليًا. انتظر قليلًا ثم أعد المحاولة (وقد يتجدد الحد اليومي غدًا).' : res.status === 503 || res.status === 529 ? 'خدمة التحليل مشغولة حاليًا. أعد المحاولة بعد قليل.' : 'رفضت خدمة التحليل الطلب (رمز ' + res.status + ').');
       }
-      if (j.stop_reason === 'max_tokens') return fail(502, 'الصورة تحتوي على بيانات كثيرة. قصّها إلى جزأين وحلّل كل جزء.');
+      const got = P.read(j);
+      if (got.cut) return fail(502, 'الصورة تحتوي على بيانات كثيرة. قصّها إلى جزأين وحلّل كل جزء.');
       let out;
-      try { out = JSON.parse((j.content || []).filter(p => p.type === 'text').map(p => p.text).join('')); }
+      try { out = JSON.parse(got.text); }
       catch (e) { return fail(502, 'تعذر فهم نتيجة التحليل. أعد المحاولة.'); }
       r.json({ matches: normalize(out, c), warning: clean(out.warning, 300) });
     } finally { running--; }
