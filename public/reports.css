@@ -35,6 +35,8 @@
 .rp-t th,.rp-t td{padding:6px 5px;text-align:center;vertical-align:middle;white-space:normal;overflow-wrap:anywhere;line-height:1.45;color:var(--tx,#111)}
 .rp-t th{background:var(--th);color:var(--thx);font-weight:800;font-size:14px}
 .rp-pg.sm .rp-t th{font-size:12px}
+.rp-t th.thT{white-space:nowrap;overflow-wrap:normal;word-break:keep-all;padding-left:1px;padding-right:1px}
+.rp-pg.sm .rp-t th.thT{font-size:11.5px}
 .rp-t td{background:#fff;font-weight:600;min-height:34px}
 .rp-t tbody tr:nth-child(even) td{background:var(--zb)}
 .rp-t td b{font-weight:800}

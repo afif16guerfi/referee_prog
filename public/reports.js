@@ -71,8 +71,8 @@ function hdrLines(){const s=S.set;let L=[s.mh1,s.mh2,s.mh3].filter(Boolean);if(!
 function footParts(){const s=S.set;return[['ph','phS','phL'],['em','emS','emL'],['web','webS','webL'],['ad','adS','adL']].filter(x=>s[x[0]]).map(x=>(s[x[1]]&&s[x[2]]?`<b>${esc(s[x[2]])}:</b> `:'')+`<bdi>${esc(s[x[0]])}</bdi>`)}
 const RL=['الحكم الرئيسي','الحكم المساعد الأول','الحكم المساعد الثاني'];
 /* أعمدة: التاريخ، الملعب، المقابلة، الصنف، التوقيت (+ الحكام الثلاثة). المقابلة لها أكبر حصة من العرض لتتسع للشعارين والاسمين في سطر واحد */
-function cols(wr,land){return wr?(land?[9,9,39,7,6,10,10,10]:[9,9,36,7,6,11,11,11]):[13,14,50,11,12]}
-function thead(wr,land){const w=cols(wr,land),h=['التاريخ','الملعب','المقابلة','الصنف','التوقيت',...(wr?RL:[])];return `<colgroup>${w.map(a=>`<col style="width:${a}%">`).join('')}</colgroup><thead><tr>${h.map(t=>`<th>${t}</th>`).join('')}</tr></thead>`}
+function cols(wr,land){return wr?(land?[9,9,37,7,8,10,10,10]:[9,9,33.5,7,8.5,11,11,11]):[13,14,50,11,12]}
+function thead(wr,land){const w=cols(wr,land),h=['التاريخ','الملعب','المقابلة','الصنف','التوقيت',...(wr?RL:[])];return `<colgroup>${w.map(a=>`<col style="width:${a}%">`).join('')}</colgroup><thead><tr>${h.map(t=>`<th${t=='التوقيت'?' class="thT"':''}>${t}</th>`).join('')}</tr></thead>`}
 function rowH(m,wr){const lt=m.status=='moved'||m.status=='postponed';
 return `<tr><td>${esc(fd(m.date))}</td><td>${esc(nm('stad',m.stad))}</td><td class="rp-mc"><span class="rp-m">${tl(m.t1)}<b>${esc(nm('teams',m.t1))}</b><i>×</i><b>${esc(nm('teams',m.t2))}</b>${tl(m.t2)}</span>${lt?' <span class="rp-lb">مقابلة متأخرة</span>':''}${m.done?' <span class="rp-lb" style="background:#e6f4ea;color:#2e7d32;border-color:#2e7d32">✔ لُعبت</span>':''}</td><td>${esc(nm('cats',m.cat))}</td><td>${esc(ft(m.time))}</td>${wr?m.refs.map(r=>r?`<td class="rp-rf">${esc(nm('ref',r))}</td>`:`<td class="rp-nr">${esc(unsetTxt())}</td>`).join(''):''}</tr>`}
 /* إبقاء المقابلة (شعار المستضيف + اسمه + الفاصل + اسم الضيف + شعاره) في سطر أفقي واحد داخل خانتها دون التفاف أو خروج عن حدودها:
