@@ -21,22 +21,26 @@ X.view=(t,i)=>{const c=(t=='net'?N:C)[i];openM(esc(c.name),1);setM(grid(c,t=='ne
 X.del=(k,id)=>ask('حذف نهائي؟ المقابلات المبرمجة لا تُحذف.',async()=>{try{await api('DELETE',`/api/nc/${k}/${id}`);await load()}catch(e){toast(e.message)}});
 const send=async(path,id,body)=>{if(busy)return;busy=true;try{await api(id?'PUT':'POST','/api/nc/'+path+(id?'/'+id:''),body);closeM();toast('تم الحفظ');await load()}catch(e){$('#er').textContent=e.message}finally{busy=false}};
 if(typeof document!='undefined'&&document.head){const st=document.createElement('style');st.textContent=`
-.nc-row{display:grid;grid-template-columns:4em minmax(0,11em) minmax(0,11em) 4em;justify-content:center;align-items:center;gap:10px;margin:10px 0 2px;text-align:center}
-.nc-row .btn{min-height:58px;white-space:normal}
+.nc-row{display:flex;justify-content:center;align-items:center;gap:12px;margin:14px 0;text-align:center}.nc-row>b{width:3em}.nc-slots{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;max-width:34em}
+.nc-row .btn{min-height:58px;min-width:6.5em;white-space:normal}
 .nc-tools{display:flex;justify-content:center;gap:4px;margin-bottom:8px}.nc-tools .btn{padding:2px 10px;font-size:.8em}
 .nc-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:10px;margin:12px 0}.nc-tiles .btn{min-height:56px;white-space:normal}.nc-tiles .em{grid-column:1/-1}
-@media(max-width:480px){.nc-row{grid-template-columns:2.8em 1fr 1fr 2.8em;gap:6px;font-size:.9em}}`;document.head.appendChild(st)}
+@media(max-width:480px){.nc-row{gap:6px;font-size:.9em}.nc-row>b{width:2.2em}.nc-slots{gap:6px}}`;document.head.appendChild(st)}
 /* شبكة المواجهات: صف لكل مقابلة واختيار الفرق من نافذة بحث */
 const blank=n=>n>=2&&n<=40?Array.from({length:n+n%2-1},()=>Array.from({length:n>>1},()=>[0,0])):[[[0,0]]];
-function picker(items,done){const w=document.createElement('div');w.style.cssText='position:fixed;inset:0;background:#0008;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
-w.innerHTML=`<div dir="rtl" role="dialog" aria-label="اختيار الفريق" style="background:var(--card,#fff);color:inherit;border-radius:12px;padding:14px;width:100%;max-width:500px;max-height:80vh;overflow:auto"><input placeholder="ابحث عن فريق…" style="width:100%"><div class="nc-tiles"></div><button type="button" class="btn" data-x>إغلاق</button></div>`;
-const list=w.querySelector('input+div'),show=q=>list.innerHTML=items.filter(([,l])=>l.includes(q)).map(([v,l])=>`<button type="button" class="btn" data-v="${v}" >${esc(l)}</button>`).join('')||'<div class="em">لا يوجد فريق متاح.</div>';
-w.onclick=e=>{const v=e.target.dataset.v;if(v!==undefined)done(+v);if(v!==undefined||e.target==w||'x' in e.target.dataset)w.remove()};w.querySelector('input').oninput=e=>show(e.target.value.trim());document.body.appendChild(w);show('');w.querySelector('input').focus()}
-function editor(el,R,n,done,label=t=>'الفريق '+t,dbl=()=>false){const draw=()=>{const b=(a,t)=>`<button type="button" class="btn" data-a="${a}">${t}</button>`;
-el.innerHTML='<div class="nc-row"><span></span><small>الفريق الأول (المستضيف)</small><small>الفريق الثاني (الضيف)</small><span></span></div>'+R.map((r,i)=>`<div class="gh">${rname(i)} ${r.length<(n()>>1)?b('add:'+i,'+ مقابلة'):''} ${b('delr:'+i,'حذف الجولة')}</div>`+r.map((m,k)=>`<div data-p="${i}:${k}"><div class="nc-row"><b>ج${i+1}-م${k+1}</b>${[0,1].map(z=>`<button type="button" class="btn ${m[z]?'pr':''}" data-a="pick:${z}" aria-label="${z?'الفريق الثاني (الضيف)':'الفريق الأول (المستضيف)'}">${m[z]?esc(label(m[z])):'اختيار'}</button>`).join('')}<small>${dbl()?'إياب ج'+(R.length+i+1):''}</small></div><div class="nc-tools">${b('swap','⇄')}${b('up','↑')}${b('down','↓')}${b('del','حذف')}</div></div>`).join('')).join('')+b('addr','+ جولة');done()};
-el.onclick=e=>{const t=e.target.closest('[data-a]');if(!t)return;const[a,x]=t.dataset.a.split(':');if(a=='addr')R.push([[0,0]]);else if(a=='add')R[x].push([0,0]);else if(a=='delr')R.splice(x,1);else{const[i,k]=t.closest('[data-p]').dataset.p.split(':').map(Number),r=R[i];
-if(a=='pick')return picker([[0,'— إلغاء الاختيار —'],...RR.avail(n(),R,i,k,+x).map(v=>[v,label(v)])],v=>{r[k][x]=v;draw()});
-if(a=='swap')r[k].reverse();else if(a=='del')r.splice(k,1);else{const y=k+(a=='up'?-1:1);if(r[y])[r[k],r[y]]=[r[y],r[k]]}}draw()};draw();return draw}
+function picker(anchor,items,done){const w=document.createElement('div'),at=anchor.getBoundingClientRect(),wide=innerWidth>640;
+w.style.cssText='position:fixed;inset:0;z-index:9999;padding:12px;'+(wide?'':'display:flex;align-items:center;justify-content:center;background:#0008');
+const pos=wide?`position:absolute;width:520px;left:${Math.max(12,Math.min(at.left,innerWidth-532))}px;${at.bottom+340<innerHeight?'top:'+(at.bottom+6)+'px':'bottom:12px'};`:'width:100%;';
+w.innerHTML=`<div dir="rtl" role="dialog" aria-label="اختيار المواجهة" style="${pos}max-height:min(70vh,420px);overflow:auto;background:var(--card,#fff);border-radius:12px;padding:16px;box-shadow:0 4px 24px #0004"><input placeholder="ابحث…" style="width:100%"><div class="nc-tiles"></div></div>`;
+const list=w.querySelector('.nc-tiles'),show=q=>list.innerHTML=items.filter(([,l])=>l.includes(q)).map(([v,l])=>`<button type="button" class="btn" data-v="${v}">${esc(l)}</button>`).join('')||'<div class="em">لا توجد مواجهة متاحة.</div>';
+const close=()=>{w.remove();removeEventListener('keydown',key)},key=e=>e.key=='Escape'&&close();addEventListener('keydown',key);
+w.onclick=e=>{const v=e.target.dataset.v;if(v!==undefined)done(v.split('-').map(Number));if(v!==undefined||e.target==w)close()};w.querySelector('input').oninput=e=>show(e.target.value.trim());document.body.appendChild(w);show('');w.querySelector('input').focus()}
+/* صف لكل جولة، وكل زر مقابلة: المستضيف على اليمين */
+function editor(el,R,n,done,label=t=>String(t),dbl=()=>false){const name=([h,a])=>label(h)+' ضد '+label(a);
+const draw=()=>{const per=n()>>1;R.forEach(r=>{for(let k=r.length-1;k>=0&&r.length>per;k--)if(!r[k][0])r.splice(k,1);while(r.length<per)r.push([0,0])});
+el.innerHTML=R.map((r,i)=>`<div class="nc-row"><b>ج${i+1}</b><div class="nc-slots">${r.map((m,k)=>`<button type="button" class="btn ${m[0]?'pr':''}" data-p="${i}:${k}">${m[0]&&m[1]?esc(name(m)):'اختيار'}</button>`).join('')}</div><b>${dbl()?'ج'+(R.length+i+1):''}</b></div>`).join('');done()};
+el.onclick=e=>{const t=e.target.closest('[data-p]');if(!t)return;const[i,k]=t.dataset.p.split(':').map(Number);
+picker(t,[...(R[i][k][0]?[['0-0','— إلغاء الاختيار —']]:[]),...RR.pairs(n(),R,i,k).map(m=>[m.join('-'),name(m)])],m=>{R[i][k]=m;draw()})};draw();return draw}
 async function pdf(c,label){if(!window.jspdf||!window.html2canvas)return toast('تعذر تحميل مكتبة PDF');toast('جارٍ إنشاء الملف…');let host,off=()=>{};try{if(window.pdfRtl)off=pdfRtl.on();await document.fonts.ready;
 host=document.createElement('div');host.className='pv';host.style.cssText='position:absolute;left:-20000px;top:0;width:760px;border:0';document.body.appendChild(host);
 const info=c.catName?`<p>${c.comp=='cup'?'الكأس':'البطولة'} | ${esc(c.catName)} | ${esc(c.grpName)}</p><p>الفرق: ${c.teams.map((_,i)=>esc(label(i+1))).join('، ')}</p>`:`<p>عدد الفرق: ${c.n}</p>`;

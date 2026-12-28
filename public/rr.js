@@ -22,4 +22,7 @@ const go=()=>{let best;for(let i=0;i<T;i++){if(busy[i].size>=(n%2&&busy[i].has(m
 if(!best)return true;if(++steps>3000)return false;const{i,a,o}=best;if(t)o.sort(()=>Math.random()-.5);
 for(const b of o){const pair=home[a]<=home[b]?[a,b]:[b,a],real=a<=n&&b<=n;busy[i].add(a).add(b);used.add(key(a,b));if(real){res[i].push(pair);home[pair[0]]++}if(go())return true;busy[i].delete(a);busy[i].delete(b);used.delete(key(a,b));if(real){res[i].pop();home[pair[0]]--}}return false};
 if(go())return res}return null}
-const RR={avail,fill,gen,legs,check,stats};typeof module<'u'?module.exports=RR:g.RR=RR})(this);
+/* المواجهات المتاحة للخانة k في الجولة i: [المستضيف, الضيف] */
+function pairs(n,R,i,k){const used=new Set(),busy=new Set(),out=[];R.forEach((r,x)=>r.forEach(([h,a],y)=>{if(x==i&&y==k)return;if(x==i)busy.add(h).add(a);if(h&&a)used.add(h<a?h+'-'+a:a+'-'+h)}));
+for(let h=1;h<=n;h++)for(let a=1;a<=n;a++)if(h!=a&&!busy.has(h)&&!busy.has(a)&&!used.has(h<a?h+'-'+a:a+'-'+h))out.push([h,a]);return out}
+const RR={pairs,avail,fill,gen,legs,check,stats};typeof module<'u'?module.exports=RR:g.RR=RR})(this);
