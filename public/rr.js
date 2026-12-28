@@ -25,4 +25,9 @@ if(go())return res}return null}
 /* المواجهات المتاحة للخانة k في الجولة i: [المستضيف, الضيف] */
 function pairs(n,R,i,k){const used=new Set(),busy=new Set(),out=[];R.forEach((r,x)=>r.forEach(([h,a],y)=>{if(x==i&&y==k)return;if(x==i)busy.add(h).add(a);if(h&&a)used.add(h<a?h+'-'+a:a+'-'+h)}));
 for(let h=1;h<=n;h++)for(let a=1;a<=n;a++)if(h!=a&&!busy.has(h)&&!busy.has(a)&&!used.has(h<a?h+'-'+a:a+'-'+h))out.push([h,a]);return out}
-const RR={pairs,avail,fill,gen,legs,check,stats};typeof module<'u'?module.exports=RR:g.RR=RR})(this);
+/* تعارض مقابلة رزنامة جديدة مع أي مقابلة في المنافسة والصنف والمجموعة نفسها (خادم + متصفح) */
+function clash(m,list,progs){const cup=x=>(progs||[]).find(p=>p.id===x.prog)?.kind==='cup';
+for(const x of list){if(x.id===m.id||x.cat!==m.cat||x.grp!==m.grp||cup(x)!==cup(m))continue;const s=t=>t===m.t1||t===m.t2;
+if(x.round===m.round&&(s(x.t1)||s(x.t2)))return{x,why:'فريق يلعب مرتين في الجولة'};
+if(s(x.t1)&&s(x.t2)&&!(x.leg&&m.leg&&x.leg!==m.leg))return{x,why:'المواجهة مبرمجة مسبقًا'}}return null}
+const RR={clash,pairs,avail,fill,gen,legs,check,stats};typeof module<'u'?module.exports=RR:g.RR=RR})(this);

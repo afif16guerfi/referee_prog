@@ -1,6 +1,7 @@
 /* ===== تحقق الخادم من بيانات الموسم قبل الحفظ =====
    يُطبَّق على كل حفظ (فردي أو جماعي) عبر PUT /api/data، فلا يمكن تجاوزه بتعديل الواجهة الأمامية.
    مبدأ العمل: يُفحص فقط ما أُضيف أو تغيّر مقارنةً بالنسخة المحفوظة، حتى لا تُمنع كل عمليات الحفظ بسبب تعارضات قديمة موجودة مسبقًا في البيانات. */
+const { clash } = require('./public/rr');
 const tmin = t => { const p = String(t || '').split(':'); return (parseInt(p[0], 10) || 0) * 60 + (parseInt(p[1], 10) || 0); };
 /* المقابلة المتأخرة غير المعاد برمجتها ليس لها موعد صالح (نفس تعريف الواجهة) */
 const lateOpen = m => m.status === 'postponed' || (m.status === 'moved' && !!m.prevDate && m.date === m.prevDate && (m.prevTime == null || m.time === m.prevTime) && (m.prevStad == null || m.stad === m.prevStad));
@@ -65,6 +66,11 @@ function validateSeason(prev, next) {
       (x.round === m.round && [x.t1, x.t2].some(t => t === m.t1 || t === m.t2)) ||
       (m.leg && x.leg === m.leg && [x.t1, x.t2].sort().join() === [m.t1, m.t2].sort().join())));
     if (clash) return { status: 409, code: 'calendar_clash', error: 'تعارض: فريق يلعب مرتين في الجولة أو مواجهة مكررة. غيّر الفريقين أو الجولة.' };
+  }
+  /* مقابلات الرزنامة الجديدة: تُقارن أيضًا بالمقابلات اليدوية وبرزنامات أخرى */
+  for (const m of list) {
+    if (old.has(m.id)) continue;
+    if (clash(m, next.matches, next.progs)) return { status: 409, code: 'calendar_clash', error: 'تعارض: فريق يلعب مرتين في الجولة أو مواجهة مبرمجة مسبقًا.' };
   }
   const e = memberErrors(prev, next);
   if (e.length) return { status: 400, code: 'members_invalid', details: e, error: 'بيانات أعضاء الفرق غير صالحة: ' + e[0] };

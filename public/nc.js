@@ -3,6 +3,7 @@
 const X=window.NCX={};let tab='prog',N=null,C=[],F={},D=null,busy=false;
 const ORD='الأولى الثانية الثالثة الرابعة الخامسة السادسة السابعة الثامنة التاسعة العاشرة'.split(' ');
 const rname=i=>'الجولة '+(ORD[i]||i+1),comps=[['league','البطولة'],['cup','الكأس']];
+X.rname=rname;
 const load=async()=>{try{[N,C]=await Promise.all([api('GET','/api/nc/networks'),api('GET','/api/nc/calendars')]);E={};M={};go()}catch(e){toast(e.message)}};
 const sel=(l,k,items)=>`<label>${l}<select onchange="NCX.f('${k}',this.value)"><option value="">— اختر —</option>${opt(items,F[k])}</select></label>`;
 const btn=(t,f,c='')=>`<button class="btn ${c}" onclick="NCX.${f}">${t}</button>`;
@@ -99,7 +100,7 @@ const inp=(f,t)=>`<input type="${t}" ${dis} value="${d[f]}" onchange="NCX.d(${k}
 return[d.manual&&!d.old?ts('t1')+' × '+ts('t2'):`<b>${esc(nm('teams',d.t1))} × ${esc(nm('teams',d.t2))}</b>`,`<span class="lb" id="st_${d.id}">${state(d)}</span>`,inp('date','date'),inp('time','time'),`<select ${dis} onchange="NCX.d(${k},'stad',this.value)"><option value="">— اختر —</option>${opt(S.stad.map(s=>[s.id,s.name]),d.stad)}</select>`,dis?btn('فتح',`open(${k})`):btn('⇄',`swap(${k})`)+btn('↑',`move(${k},-1)`)+btn('↓',`move(${k},1)`)+(d.old?btn('فتح',`open(${k})`):'')]}))}
 return h+`<div class="bar">${btn('حفظ برمجة الجولات المحددة','save()','pr')}${btn('التقرير (PDF / Excel)','report()')}</div><div class="err" id="er"></div>`}
 X.xlsx=()=>{if(!window.XLSX)return toast('تعذر تحميل مكتبة Excel');const L=(sv.one?S.matches.filter(m=>m.id==sv.one):S.matches.filter(flt)).sort((a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time));if(!L.length)return toast('لا توجد مقابلات للتصدير');
-const ws=XLSX.utils.aoa_to_sheet([['التاريخ','التوقيت','المستضيف','الضيف','الملعب','الصنف','المجموعة','الجولة','الحكم الرئيسي','المساعد الأول','المساعد الثاني'],...L.map(m=>[fd(m.date),m.time,nm('teams',m.t1),nm('teams',m.t2),nm('stad',m.stad),nm('cats',m.cat),gn(m.cat,m.grp),nm('rounds',m.round),...[0,1,2].map(i=>m.refs[i]?nm('ref',m.refs[i]):S.set.unset)])]);ws['!cols']=Array(11).fill({wch:18});const wb=XLSX.utils.book_new();wb.Workbook={Views:[{RTL:true}]};XLSX.utils.book_append_sheet(wb,ws,'المقابلات');XLSX.writeFile(wb,'برنامج-المقابلات.xlsx')};
+const ws=XLSX.utils.aoa_to_sheet([['التاريخ','التوقيت','المستضيف','الضيف','الملعب','الصنف','المجموعة','الجولة','الحكم الرئيسي','المساعد الأول','المساعد الثاني',...(CALI.on('rep')?['الرزنامة']:[])],...L.map(m=>[fd(m.date),m.time,nm('teams',m.t1),nm('teams',m.t2),nm('stad',m.stad),nm('cats',m.cat),gn(m.cat,m.grp),nm('rounds',m.round),...[0,1,2].map(i=>m.refs[i]?nm('ref',m.refs[i]):S.set.unset),...(CALI.on('rep')?[CALI.name(m)]:[])])]);ws['!cols']=Array(12).fill({wch:18});const wb=XLSX.utils.book_new();wb.Workbook={Views:[{RTL:true}]};XLSX.utils.book_append_sheet(wb,ws,'المقابلات');XLSX.writeFile(wb,'برنامج-المقابلات.xlsx')};
 const find=id=>all().find(d=>d.id==id),edit=(id,p)=>E[id]={...E[id],...p};
 X.d=(id,f,v)=>{edit(id,{[f]:v});const e=$('#st_'+id);if(e)e.textContent=state(find(id))};
 X.swap=id=>{const d=find(id);edit(id,{t1:d.t2,t2:d.t1,stad:by('teams',d.t2)?.stad||''});go()};
@@ -118,7 +119,7 @@ if(!m){let p=[...S.progs].sort((a,b)=>b.from.localeCompare(a.from)).find(p=>(p.k
 if(!p){p={id:uid(),name:'برمجة '+c.name+' '+ds[0],kind:c.comp,ctitle:c.comp=='cup'?c.name:'',from:ds[0],to:ds[ds.length-1]};S.progs.push(p)}
 m={id:d.id,prog:p.id,orig:p.id,status:'scheduled',moves:0,refs:['','',''],notes:'',round:rd.id,cat:c.cat,grp:c.grp,calId:c._id};S.matches.push(m)}
 else{const P=by('progs',m.prog);if(P&&(d.date<P.from||d.date>P.to))throw Error('التاريخ خارج فترة «'+P.name+'». عدّلها من شاشة المقابلة.')}
-Object.assign(m,Object.fromEntries(KEYS.map(k=>[k,d[k]])),{ord:d.ord,leg:d.r<c.rounds.length?1:2});ms.push(m)}
+Object.assign(m,Object.fromEntries(KEYS.map(k=>[k,d[k]])),{ord:d.ord,leg:d.r<c.rounds.length?1:2,calName:c.name,calRound:d.r,calMatch:d.id});ms.push(m)}
 for(const m of ms){const s=stadConf(m)[0];if(s)throw Error(sdesc(s));for(const r of m.refs.filter(Boolean)){const k=conf(r,m)[0];if(k)throw Error(cdesc(r,k));const w=confW(r,m)[0];if(w&&!confirm(wdesc(r,m,w)+' متابعة؟'))throw Error('أُلغي الحفظ')}}
 await api('PUT','/api/data?season='+encodeURIComponent(SID),{data:S});E={};M={};go();toast('حُفظت '+ms.length+' مقابلة')}catch(e){if(prev)S=prev;err(e.message)}finally{busy=false}};
 X.report=()=>{const c=cur(),r=R.size==1&&S.rounds.find(x=>x.name==rname([...R][0]));if(!S.matches.some(m=>m.calId==c._id))return toast('احفظ البرمجة أولًا');sv.f={cat:c.cat,grp:c.grp,...(r&&{round:r.id})};sv.one='';page='rep';go()};
