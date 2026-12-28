@@ -51,6 +51,12 @@ function validateSeason(prev, next) {
     const c = s[0];
     return { status: 409, code: 'stad_conflict', details: s, error: 'تعارض في الملعب: توجد مقابلة أخرى مبرمجة على «' + c.stad + '» بتاريخ ' + c.date.replaceAll('-', '/') + ' الساعة ' + c.time + ' (' + c.teams + ').' };
   }
+  const ids = new Set();
+  for (const m of next.matches || []) {
+    if (!m.calId) continue;
+    if (ids.has(m.id) || m.t1 === m.t2) return { status: 409, code: 'calendar_match', error: 'مقابلة رزنامة مكررة أو بفريق واحد' };
+    ids.add(m.id);
+  }
   const e = memberErrors(prev, next);
   if (e.length) return { status: 400, code: 'members_invalid', details: e, error: 'بيانات أعضاء الفرق غير صالحة: ' + e[0] };
   return null;

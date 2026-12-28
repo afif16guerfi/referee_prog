@@ -54,9 +54,10 @@ app.post('/api/account',auth,W(async(q,r)=>{const{cur,u,p}=q.body||{},a=await A(
 const TC=require('./technical')(app,{auth,W});
 /* البرمجة انطلاقًا من صورة: تحليل فقط، دون أي كتابة في القاعدة */
 require('./schedule-ocr')(app,{auth,W});
+let DB;require('./networks')(app,{auth,W},()=>DB);
 app.use(express.static(path.join(__dirname,'public')));
 app.use((e,q,r,n)=>{console.error(e);r.status(500).json({error:'خطأ في الخادم'})});
 /* إبقاء الخدمة مستيقظة على Render (المجاني): طلب ذاتي كل 10 دقائق إلى /healthz. Render يضبط RENDER_EXTERNAL_URL تلقائيًا */
 const SELF=process.env.RENDER_EXTERNAL_URL||process.env.KEEP_ALIVE_URL;
 if(SELF){const u=SELF.replace(/\/$/,'')+'/healthz';setInterval(()=>{fetch(u).catch(()=>{})},10*60*1000)}
-MongoClient.connect(MONGODB_URI).then(c=>{col=c.db(DB_NAME).collection('kv');return TC.init(c.db(DB_NAME)).then(()=>ensureSeasons()).then(()=>app.listen(PORT,()=>console.log('listening on '+PORT)))}).catch(e=>{console.error('Mongo connection failed:',e.message);process.exit(1)});
+MongoClient.connect(MONGODB_URI).then(c=>{DB=c.db(DB_NAME);col=DB.collection('kv');return TC.init(c.db(DB_NAME)).then(()=>ensureSeasons()).then(()=>app.listen(PORT,()=>console.log('listening on '+PORT)))}).catch(e=>{console.error('Mongo connection failed:',e.message);process.exit(1)});
