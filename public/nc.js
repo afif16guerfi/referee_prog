@@ -20,12 +20,23 @@ X.tab=t=>{tab=t;go()};
 X.view=(t,i)=>{const c=(t=='net'?N:C)[i];openM(esc(c.name),1);setM(grid(c,t=='net'?h=>h:h=>nm('teams',c.teams[h-1])=='—'?c.names[h-1]:nm('teams',c.teams[h-1])),[{t:'إغلاق',f:closeM}])};
 X.del=(k,id)=>ask('حذف نهائي؟ المقابلات المبرمجة لا تُحذف.',async()=>{try{await api('DELETE',`/api/nc/${k}/${id}`);await load()}catch(e){toast(e.message)}});
 const send=async(path,id,body)=>{if(busy)return;busy=true;try{await api(id?'PUT':'POST','/api/nc/'+path+(id?'/'+id:''),body);closeM();toast('تم الحفظ');await load()}catch(e){$('#er').textContent=e.message}finally{busy=false}};
-/* محرر المواجهات بالأزرار */
-function editor(el,R,n,done){const draw=()=>{const s=(v,d)=>`<select ${d} style="width:auto">${opt([[0,'—'],...Array.from({length:n()},(_,k)=>[k+1,k+1])],v)}</select>`,b=(a,t)=>`<button type="button" class="btn" data-a="${a}">${t}</button>`;
-el.innerHTML=R.map((r,i)=>`<div class="gh">${rname(i)} ${b('add:'+i,'+ مقابلة')} ${b('delr:'+i,'حذف الجولة')}</div>`+r.map((m,k)=>`<div class="bar" data-p="${i}:${k}">${s(m[0],'data-s="0" aria-label="المستضيف"')} × ${s(m[1],'data-s="1" aria-label="الضيف"')}${b('swap','⇄')}${b('up','↑')}${b('down','↓')}<select data-mv style="width:auto" aria-label="نقل إلى جولة">${opt(R.map((_,x)=>[x,rname(x)]),i)}</select>${b('del','✕')}</div>`).join('')).join('')+b('addr','+ جولة');done()};
-const pos=t=>t.closest('[data-p]').dataset.p.split(':').map(Number);
-el.onclick=e=>{const t=e.target.closest('[data-a]');if(!t)return;const[a,x]=t.dataset.a.split(':');if(a=='addr')R.push([]);else if(a=='add')R[x].push([0,0]);else if(a=='delr')R.splice(x,1);else{const[i,k]=pos(t),r=R[i];if(a=='swap')r[k].reverse();else if(a=='del')r.splice(k,1);else{const y=k+(a=='up'?-1:1);if(r[y])[r[k],r[y]]=[r[y],r[k]]}}draw()};
-el.onchange=e=>{const t=e.target,[i,k]=pos(t);if(t.dataset.s)R[i][k][t.dataset.s]=+t.value;else R[+t.value].push(...R[i].splice(k,1));draw()};draw();return draw}
+if(typeof document!='undefined'&&document.head){const st=document.createElement('style');st.textContent=`
+.nc-row{display:grid;grid-template-columns:4em minmax(0,11em) minmax(0,11em) 4em;justify-content:center;align-items:center;gap:10px;margin:10px 0 2px;text-align:center}
+.nc-row .btn{min-height:58px;white-space:normal}
+.nc-tools{display:flex;justify-content:center;gap:4px;margin-bottom:8px}.nc-tools .btn{padding:2px 10px;font-size:.8em}
+.nc-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:10px;margin:12px 0}.nc-tiles .btn{min-height:56px;white-space:normal}.nc-tiles .em{grid-column:1/-1}
+@media(max-width:480px){.nc-row{grid-template-columns:2.8em 1fr 1fr 2.8em;gap:6px;font-size:.9em}}`;document.head.appendChild(st)}
+/* شبكة المواجهات: صف لكل مقابلة واختيار الفرق من نافذة بحث */
+const blank=n=>n>=2&&n<=40?Array.from({length:n+n%2-1},()=>Array.from({length:n>>1},()=>[0,0])):[[[0,0]]];
+function picker(items,done){const w=document.createElement('div');w.style.cssText='position:fixed;inset:0;background:#0008;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+w.innerHTML=`<div dir="rtl" role="dialog" aria-label="اختيار الفريق" style="background:var(--card,#fff);color:inherit;border-radius:12px;padding:14px;width:100%;max-width:500px;max-height:80vh;overflow:auto"><input placeholder="ابحث عن فريق…" style="width:100%"><div class="nc-tiles"></div><button type="button" class="btn" data-x>إغلاق</button></div>`;
+const list=w.querySelector('input+div'),show=q=>list.innerHTML=items.filter(([,l])=>l.includes(q)).map(([v,l])=>`<button type="button" class="btn" data-v="${v}" >${esc(l)}</button>`).join('')||'<div class="em">لا يوجد فريق متاح.</div>';
+w.onclick=e=>{const v=e.target.dataset.v;if(v!==undefined)done(+v);if(v!==undefined||e.target==w||'x' in e.target.dataset)w.remove()};w.querySelector('input').oninput=e=>show(e.target.value.trim());document.body.appendChild(w);show('');w.querySelector('input').focus()}
+function editor(el,R,n,done,label=t=>'الفريق '+t,dbl=()=>false){const draw=()=>{const b=(a,t)=>`<button type="button" class="btn" data-a="${a}">${t}</button>`;
+el.innerHTML='<div class="nc-row"><span></span><small>الفريق الأول (المستضيف)</small><small>الفريق الثاني (الضيف)</small><span></span></div>'+R.map((r,i)=>`<div class="gh">${rname(i)} ${r.length<(n()>>1)?b('add:'+i,'+ مقابلة'):''} ${b('delr:'+i,'حذف الجولة')}</div>`+r.map((m,k)=>`<div data-p="${i}:${k}"><div class="nc-row"><b>ج${i+1}-م${k+1}</b>${[0,1].map(z=>`<button type="button" class="btn ${m[z]?'pr':''}" data-a="pick:${z}" aria-label="${z?'الفريق الثاني (الضيف)':'الفريق الأول (المستضيف)'}">${m[z]?esc(label(m[z])):'اختيار'}</button>`).join('')}<small>${dbl()?'إياب ج'+(R.length+i+1):''}</small></div><div class="nc-tools">${b('swap','⇄')}${b('up','↑')}${b('down','↓')}${b('del','حذف')}</div></div>`).join('')).join('')+b('addr','+ جولة');done()};
+el.onclick=e=>{const t=e.target.closest('[data-a]');if(!t)return;const[a,x]=t.dataset.a.split(':');if(a=='addr')R.push([[0,0]]);else if(a=='add')R[x].push([0,0]);else if(a=='delr')R.splice(x,1);else{const[i,k]=t.closest('[data-p]').dataset.p.split(':').map(Number),r=R[i];
+if(a=='pick')return picker([[0,'— إلغاء الاختيار —'],...RR.avail(n(),R,i,k,+x).map(v=>[v,label(v)])],v=>{r[k][x]=v;draw()});
+if(a=='swap')r[k].reverse();else if(a=='del')r.splice(k,1);else{const y=k+(a=='up'?-1:1);if(r[y])[r[k],r[y]]=[r[y],r[k]]}}draw()};draw();return draw}
 async function pdf(c,label){if(!window.jspdf||!window.html2canvas)return toast('تعذر تحميل مكتبة PDF');toast('جارٍ إنشاء الملف…');let host,off=()=>{};try{if(window.pdfRtl)off=pdfRtl.on();await document.fonts.ready;
 host=document.createElement('div');host.className='pv';host.style.cssText='position:absolute;left:-20000px;top:0;width:760px;border:0';document.body.appendChild(host);
 const info=c.catName?`<p>${c.comp=='cup'?'الكأس':'البطولة'} | ${esc(c.catName)} | ${esc(c.grpName)}</p><p>الفرق: ${c.teams.map((_,i)=>esc(label(i+1))).join('، ')}</p>`:`<p>عدد الفرق: ${c.n}</p>`;
@@ -34,19 +45,22 @@ for(const block of [phead(false)+`<h2>${esc(c.name)}</h2>`+info,...grid(c,label)
 doc.save(c.name+'.pdf')}catch(e){toast('تعذر إنشاء الملف')}finally{off();host&&host.remove()}}
 const label=(t,c)=>t=='net'?h=>h:h=>by('teams',c.teams[h-1])?.name||c.names[h-1];
 X.pdf=(t,i)=>{const c=(t=='net'?N:C)[i];pdf(c,label(t,c))};
-const put=async(k,o,patch)=>{try{await api(o._id&&patch?'PUT':'POST','/api/nc/'+k+(patch?'/'+o._id:''),{...o,...(patch||{name:o.name+' (نسخة)',status:'draft'})});await load()}catch(e){toast(e.message)}};
+const put=async(k,o,patch)=>{try{await api(o._id&&patch?'PUT':'POST','/api/nc/'+k+(patch?'/'+o._id:''),{...o,...(patch||{name:o.name+' (نسخة)',status:'draft',key:uid()+Date.now()})});await load()}catch(e){toast(e.message)}};
 const used=c=>S.matches.some(m=>m.calId==c._id);
 X.status=(k,i,s)=>{const o=(k=='networks'?N:C)[i];if(s=='approved'&&o.teams.some(t=>!by('teams',t)))return toast('أعد ربط الفرق أولًا');put(k,o,{status:s})};
 X.copy=i=>put('calendars',C[i]);
-X.fix=i=>{const c=C[i];if(used(c))return toast('لا يمكن تعديل المواجهات: توجد مقابلات مبرمجة من هذه الرزنامة');const R=JSON.parse(JSON.stringify(c.rounds));openM('تعديل المواجهات',1);setM('<div id="ed"></div><div class="err" id="er"></div>',[{t:'حفظ',c:'pr',f:()=>send('calendars',c._id,{...c,rounds:R})},{t:'إلغاء',f:closeM}]);editor($('#ed'),R,()=>c.n,()=>$('#er').textContent=RR.check(c.n,R))};
+X.fix=i=>{const c=C[i];if(used(c))return toast('لا يمكن تعديل المواجهات: توجد مقابلات مبرمجة من هذه الرزنامة');const R=JSON.parse(JSON.stringify(c.rounds));openM('تعديل المواجهات',1);setM('<div id="ed"></div><div class="err" id="er"></div>',[{t:'حفظ',c:'pr',f:()=>send('calendars',c._id,{...c,rounds:R})},{t:'إلغاء',f:closeM}]);editor($('#ed'),R,()=>c.n,()=>$('#er').textContent=RR.check(c.n,R),label('cal',c),()=>c.double)};
 X.arch=()=>{F.arch=!F.arch;go()};
-X.net=(i,copy)=>{const o=N[i],id=o&&!copy?o._id:'';openM(id?'تعديل الشبكة':'شبكة جديدة',1);
-setM(`<div class="g2"><label>اسم الشبكة<input id="nn" value="${esc(o?o.name+(copy?' (نسخة)':''):'')}"></label><label>عدد الفرق<input id="nt" type="number" min="2" max="40" value="${o?o.n:4}"></label></div><label class="ck"><input type="checkbox" id="nd" ${!o||o.double?'checked':''}> ذهاب وإياب</label><p><button class="btn" id="ng">توليد تلقائي</button></p><div id="ed"></div><div id="ns"></div><div class="err" id="er"></div>`,
-[{t:'حفظ',c:'pr',f:()=>send('networks',id,{name:$('#nn').value,n:+$('#nt').value,double:$('#nd').checked,rounds:R,status:o&&!copy?o.status:'draft'})},{t:'إلغاء',f:closeM}]);
-let R=o?JSON.parse(JSON.stringify(o.rounds)):[[]],draw;const show=()=>{const n=+$('#nt').value,e=RR.check(n,R);$('#er').textContent=e;const s=e?null:RR.stats(n,R,$('#nd').checked);$('#ns').innerHTML=s?`<p>${s.rounds} جولة، ${s.matches} مقابلة</p>${s.warn.map(w=>`<div class="wn w">⚠ ${w}</div>`).join('')}`:''};
-const mount=()=>draw=editor($('#ed'),R,()=>Math.min(40,+$('#nt').value||0),show);
-$('#ng').onclick=()=>{const n=+$('#nt').value;if(n>=2&&n<=40){R=RR.gen(n);mount()}};
-$('#nt').onchange=()=>draw();$('#nd').onchange=show;mount()};
+X.net=(i,copy)=>{const o=N[i],id=o&&!copy?o._id:'',key=uid()+Date.now();
+let R=o?JSON.parse(JSON.stringify(o.rounds)):blank(4),draw;
+const show=()=>{const n=+$('#nt').value,e=RR.check(n,R),s=e?null:RR.stats(n,R,$('#nd').checked);$('#er').textContent=e;$('#ns').innerHTML=s?`<p>${s.rounds} جولة، ${s.matches} مقابلة</p>${s.warn.map(w=>`<div class="wn w">⚠ ${w}</div>`).join('')}`:''};
+const mount=()=>draw=editor($('#ed'),R,()=>Math.min(40,+$('#nt').value||0),show,undefined,()=>$('#nd').checked);
+openM(id?'تعديل شبكة المواجهات':'شبكة مواجهات جديدة',1);
+setM(`<div class="g2"><label>عنوان الشبكة أو المنافسة<input id="nn" value="${esc(o?o.name+(copy?' (نسخة)':''):'')}"></label><label>عدد الفرق المشاركة<input id="nt" type="number" min="2" max="40" value="${o?o.n:4}"></label></div><label class="ck"><input type="checkbox" id="nd" ${o?.double?'checked':''}> إضافة مرحلة الإياب آليًا (تعيد كل مواجهة معكوسة)</label><div id="ed"></div><div id="ns"></div><div class="err" id="er"></div>`,
+[{t:'مسح الشبكة',c:'dg',f:()=>{if(confirm('مسح كل المواجهات؟')){R=blank(+$('#nt').value);mount()}}},
+{t:'التوليد التلقائي',f:()=>{const n=+$('#nt').value;if(!(n>=2&&n<=40))return $('#er').textContent='عدد الفرق من 2 إلى 40';const x=RR.fill(n,R);if(!x)return $('#er').textContent='تعذر إكمال التوليد مع المواجهات المختارة. احذف بعضها ثم أعد المحاولة.';R=x;mount()}},
+{t:'حفظ الشبكة',c:'pr',f:()=>send('networks',id,{name:$('#nn').value,n:+$('#nt').value,double:$('#nd').checked,rounds:R,status:o&&!copy?o.status:'draft',at:o?.at,key})},{t:'إلغاء',f:closeM}]);
+$('#nt').onchange=()=>{if(!R.flat(2).some(Boolean))R=blank(+$('#nt').value);mount()};$('#nd').onchange=()=>draw();mount()};
 X.cal=i=>{const o=C[i],v=o?{...o,teams:[...o.teams]}:{name:'',comp:'league',cat:'',grp:'',netId:'',teams:[]};
 const draw=()=>{const net=N.find(x=>x._id==v.netId),src=o||net,groups=by('cats',v.cat)?.groups||[];
 const s=(l,k,items,dis)=>`<label>${l}<select data-k="${k}" ${dis?'disabled':''}><option value="">— اختر —</option>${opt(items,v[k])}</select></label>`;
@@ -92,13 +106,15 @@ X.save=async()=>{if(busy)return;const err=t=>$('#er').textContent=t,c=cur();
 const L=all().filter(d=>!locked(d.old)&&(d.old?[...KEYS,'ord'].some(k=>E[d.id]?.[k]!==undefined&&d[k]!==d.old[k]):d.date||d.time));
 if(!L.length)return err('لا توجد بيانات جديدة أو معدلة للحفظ.');
 const bad=L.find(d=>!d.date||!d.time||!d.stad||!d.t1||!d.t2||d.t1==d.t2);if(bad)return err(rname(bad.r)+': أكمل التاريخ والتوقيت والملعب وفريقين مختلفين.');
+const pairs=new Set(legs(c).flat().map(([a,b])=>[c.teams[a-1],c.teams[b-1]].sort().join()));
+const dup=L.find(d=>!d.old&&d.manual&&pairs.has([d.t1,d.t2].sort().join()));if(dup)return err(rname(dup.r)+': هذه المواجهة موجودة أصلًا في الرزنامة. برمجها من جولتها.');
 busy=true;let prev;try{await flush();prev=S;S=JSON.parse(JSON.stringify(S));const ds=L.map(d=>d.date).sort(),ms=[];
 for(const d of L){const name=rname(d.r);let rd=S.rounds.find(x=>x.name==name);if(!rd)S.rounds.push(rd={id:uid(),name});let m=by('matches',d.id);
 if(!m){let p=[...S.progs].sort((a,b)=>b.from.localeCompare(a.from)).find(p=>(p.kind=='cup')==(c.comp=='cup')&&p.from<=d.date&&d.date<=p.to);
 if(!p){p={id:uid(),name:'برمجة '+c.name+' '+ds[0],kind:c.comp,ctitle:c.comp=='cup'?c.name:'',from:ds[0],to:ds[ds.length-1]};S.progs.push(p)}
 m={id:d.id,prog:p.id,orig:p.id,status:'scheduled',moves:0,refs:['','',''],notes:'',round:rd.id,cat:c.cat,grp:c.grp,calId:c._id};S.matches.push(m)}
 else{const P=by('progs',m.prog);if(P&&(d.date<P.from||d.date>P.to))throw Error('التاريخ خارج فترة «'+P.name+'». عدّلها من شاشة المقابلة.')}
-Object.assign(m,Object.fromEntries(KEYS.map(k=>[k,d[k]])),{ord:d.ord});ms.push(m)}
+Object.assign(m,Object.fromEntries(KEYS.map(k=>[k,d[k]])),{ord:d.ord,leg:d.r<c.rounds.length?1:2});ms.push(m)}
 for(const m of ms){const s=stadConf(m)[0];if(s)throw Error(sdesc(s));for(const r of m.refs.filter(Boolean)){const k=conf(r,m)[0];if(k)throw Error(cdesc(r,k));const w=confW(r,m)[0];if(w&&!confirm(wdesc(r,m,w)+' متابعة؟'))throw Error('أُلغي الحفظ')}}
 await api('PUT','/api/data?season='+encodeURIComponent(SID),{data:S});E={};M={};go();toast('حُفظت '+ms.length+' مقابلة')}catch(e){if(prev)S=prev;err(e.message)}finally{busy=false}};
 X.report=()=>{const c=cur(),r=R.size==1&&S.rounds.find(x=>x.name==rname([...R][0]));if(!S.matches.some(m=>m.calId==c._id))return toast('احفظ البرمجة أولًا');sv.f={cat:c.cat,grp:c.grp,...(r&&{round:r.id})};sv.one='';page='rep';go()};

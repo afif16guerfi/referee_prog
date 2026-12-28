@@ -57,6 +57,15 @@ function validateSeason(prev, next) {
     if (ids.has(m.id) || m.t1 === m.t2) return { status: 409, code: 'calendar_match', error: 'مقابلة رزنامة مكررة أو بفريق واحد' };
     ids.add(m.id);
   }
+  const old = new Map((prev?.matches || []).map(m => [m.id, JSON.stringify([m.t1, m.t2, m.round])]));
+  const list = (next.matches || []).filter(m => m.calId);
+  for (const m of list) {
+    if (old.get(m.id) === JSON.stringify([m.t1, m.t2, m.round])) continue;
+    const clash = list.some(x => x !== m && x.calId === m.calId && (
+      (x.round === m.round && [x.t1, x.t2].some(t => t === m.t1 || t === m.t2)) ||
+      (m.leg && x.leg === m.leg && [x.t1, x.t2].sort().join() === [m.t1, m.t2].sort().join())));
+    if (clash) return { status: 409, code: 'calendar_clash', error: 'تعارض: فريق يلعب مرتين في الجولة أو مواجهة مكررة. غيّر الفريقين أو الجولة.' };
+  }
   const e = memberErrors(prev, next);
   if (e.length) return { status: 400, code: 'members_invalid', details: e, error: 'بيانات أعضاء الفرق غير صالحة: ' + e[0] };
   return null;
